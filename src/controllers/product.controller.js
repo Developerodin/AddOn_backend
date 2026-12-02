@@ -116,13 +116,42 @@ export const debugQuery = catchAsync(async (req, res) => {
   });
 });
 
+/**
+ * StyleCode toJSON drops timestamps. Inward latest-style resolution needs createdAt
+ * on GET /products/by-code so the newest linked code wins over alphabetical order.
+ * @param {import('mongoose').Document} product
+ * @returns {Record<string, unknown>}
+ */
+function serializeProductByCode(product) {
+  const json = product.toJSON();
+  if (!Array.isArray(json.styleCodes)) return json;
+
+  const createdAtById = new Map();
+  for (const source of product.styleCodes || []) {
+    const rawId = source?._id ?? source?.id;
+    const createdAt = source?.createdAt;
+    if (rawId == null || createdAt == null) continue;
+    const parsed = createdAt instanceof Date ? createdAt : new Date(createdAt);
+    if (Number.isNaN(parsed.getTime())) continue;
+    createdAtById.set(String(rawId), parsed.toISOString());
+  }
+
+  json.styleCodes = json.styleCodes.map((entry) => {
+    if (!entry || typeof entry !== 'object') return entry;
+    const id = entry.id ?? entry._id;
+    const createdAt = id != null ? createdAtById.get(String(id)) : undefined;
+    return createdAt ? { ...entry, createdAt } : entry;
+  });
+  return json;
+}
+
 export const getProductByCode = catchAsync(async (req, res) => {
   const { factoryCode, internalCode } = req.query;
   const product = await productService.getProductByCode(factoryCode, internalCode);
   if (!product) {
     throw new ApiError(httpStatus.NOT_FOUND, 'Product not found');
   }
-  res.send(product);
+  res.send(serializeProductByCode(product));
 });
 
 export const getProductsByFactoryCodes = catchAsync(async (req, res) => {

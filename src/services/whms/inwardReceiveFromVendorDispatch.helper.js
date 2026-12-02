@@ -8,6 +8,7 @@ import InwardReceive, {
   InwardReceiveStatus,
   InwardReceiveSource,
 } from '../../models/whms/inwardReceive.model.js';
+import { latestStyleCodeForBrand } from '../../utils/brandQuantity.util.js';
 
 /**
  * After vendor dispatch container accept, one InwardReceive per new `dispatch.receivedData` line.
@@ -27,7 +28,10 @@ export async function createInwardReceivesForVendorDispatchAccept(flow, newLines
     );
   }
 
-  const productLean = await Product.findById(flow.product).select('factoryCode name _id').lean();
+  const productLean = await Product.findById(flow.product)
+    .select('factoryCode name _id styleCodes')
+    .populate('styleCodes', 'styleCode brand createdAt')
+    .lean();
   const articleNumber = String(productLean?.factoryCode || '').trim();
   if (!articleNumber) {
     throw new ApiError(
@@ -57,6 +61,9 @@ export async function createInwardReceivesForVendorDispatchAccept(flow, newLines
     const qty = Number(line.transferred) || 0;
     if (qty <= 0) continue;
 
+    const brand = String(line.brand || '').trim();
+    const latestStyle = brand ? latestStyleCodeForBrand(brand, productLean?.styleCodes) : '';
+
     await InwardReceive.create({
       inwardSource: InwardReceiveSource.VENDOR,
       articleId: null,
@@ -66,7 +73,7 @@ export async function createInwardReceivesForVendorDispatchAccept(flow, newLines
       articleNumber,
       QuantityFromFactory: qty,
       receivedQuantity: 0,
-      styleCode: line.styleCode || '',
+      styleCode: latestStyle || line.styleCode || '',
       brand: line.brand || '',
       status: InwardReceiveStatus.PENDING,
       orderData: {
