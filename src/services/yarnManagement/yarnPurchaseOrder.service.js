@@ -1,6 +1,6 @@
 import httpStatus from 'http-status';
 import mongoose from 'mongoose';
-import { YarnPurchaseOrder, YarnBox, YarnCone, YarnRequisition } from '../../models/index.js';
+import { YarnPurchaseOrder, YarnBox, YarnCone, YarnRequisition, Supplier } from '../../models/index.js';
 import ApiError from '../../utils/ApiError.js';
 import { yarnPurchaseOrderStatuses, lotStatuses } from '../../models/yarnReq/yarnPurchaseOrder.model.js';
 import * as supplierService from './supplier.service.js';
@@ -9,6 +9,47 @@ import { activeYarnBoxMatch, activeYarnConeMatch } from './yarnStockActiveFilter
 import logger from '../../config/logger.js';
 import { captureYarnPurchaseOrderCreated, isApplyPilotEnabled } from '../sync/syncPilotCapture.js';
 import { cachedYarnRead, YarnCacheResource, YarnCacheTtl, invalidateYarnPurchaseOrders, invalidateYarnStock } from './yarnReadCache.helper.js';
+import { findInactiveShadeViolation } from './yarnShadeStatus.util.js';
+
+/**
+ * Rejects PO lines that newly attach an inactive brand/supplier shade.
+ * A line already saved with that shade is left alone.
+ * @param {import('mongoose').Types.ObjectId | string | null | undefined} supplierId
+ * @param {Array<object>} poItems
+ * @param {Array<object>} [existingItems]
+ * @returns {Promise<void>}
+ */
+const assertPoItemsUseActiveShades = async (supplierId, poItems, existingItems = []) => {
+  if (!supplierId || !Array.isArray(poItems) || poItems.length === 0) return;
+
+  const supplier = await Supplier.findById(supplierId).lean();
+  if (!supplier) return;
+
+  const message = findInactiveShadeViolation({
+    yarnDetails: supplier.yarnDetails,
+    poItems,
+    existingItems,
+  });
+  if (message) {
+    throw new ApiError(httpStatus.BAD_REQUEST, message);
+  }
+};
+
+/**
+ * @param {object} purchaseOrder
+ * @param {object} updateBody
+ * @returns {{ supplierId: unknown, existingItems: Array<object> }}
+ */
+const shadeCheckContext = (purchaseOrder, updateBody) => {
+  const previousSupplier = purchaseOrder?.supplier?._id || purchaseOrder?.supplier;
+  const nextSupplier = updateBody?.supplier !== undefined ? updateBody.supplier : previousSupplier;
+  const supplierChanged =
+    updateBody?.supplier !== undefined && String(updateBody.supplier || '') !== String(previousSupplier || '');
+  return {
+    supplierId: nextSupplier,
+    existingItems: supplierChanged ? [] : purchaseOrder?.poItems || [],
+  };
+};
 
 /**
  * Enriches each PO line item with yarn subtype and colour for Excel/API consumers.
@@ -213,6 +254,8 @@ export const createPurchaseOrder = async (purchaseOrderBody) => {
     });
   }
 
+  await assertPoItemsUseActiveShades(payload.supplier, payload.poItems, []);
+
   const purchaseOrder = await YarnPurchaseOrder.create(payload);
   // Factory sync pilot: post-commit, own try/catch, no session. Never changes the response.
   try {
@@ -243,6 +286,13 @@ export const updatePurchaseOrderById = async (purchaseOrderId, updateBody) => {
   const safeUpdate = Object.fromEntries(
     Object.entries(updateBody).filter(([, value]) => value !== undefined)
   );
+
+  const shadeContext = shadeCheckContext(purchaseOrder, safeUpdate);
+  if (Array.isArray(safeUpdate.poItems) && safeUpdate.poItems.length > 0) {
+    await assertPoItemsUseActiveShades(shadeContext.supplierId, safeUpdate.poItems, shadeContext.existingItems);
+  } else if (safeUpdate.supplier !== undefined) {
+    await assertPoItemsUseActiveShades(shadeContext.supplierId, purchaseOrder.poItems || [], []);
+  }
 
   // Update poItems by _id so subdoc _ids are preserved (packListDetails.poItems reference these).
   // Build a new array and assign once so Mongoose casts/validates correctly.

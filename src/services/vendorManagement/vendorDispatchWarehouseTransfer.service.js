@@ -9,6 +9,7 @@ import {
   toFiniteNumber,
 } from './vendorProductionFlowFloorPatch.js';
 import { stageVendorTransferOnExistingContainer } from './vendorProductionFlowReceive.service.js';
+import { recordVendorOutboundFloorEvent } from './vendorQuantityEvent.service.js';
 
 /**
  * Dispatch → warehouse: same pattern as final checking → dispatch — transfer stages a real container;
@@ -118,6 +119,24 @@ export async function transferVendorDispatchToWarehouseQuantity(flowId, quantity
     return o;
   };
 
+  /**
+   * Logs Ready For Dispatch only after the warehouse transfer has committed.
+   * @param {Object|null|undefined} updated
+   * @returns {Promise<Object|null|undefined>}
+   */
+  const finish = async (updated) => {
+    if (updated) {
+      await recordVendorOutboundFloorEvent({
+        flow: updated,
+        fromFloorKey: 'dispatch',
+        toFloorKey: 'warehouse',
+        quantity: qty,
+        user: opts.user,
+      });
+    }
+    return updated;
+  };
+
   const session = await VendorProductionFlow.startSession();
   try {
     try {
@@ -125,7 +144,7 @@ export async function transferVendorDispatchToWarehouseQuantity(flowId, quantity
       await session.withTransaction(async () => {
         updatedFlow = await apply(session);
       });
-      return updatedFlow;
+      return finish(updatedFlow);
     } catch (error) {
       const message = String(error?.message || '');
       const isReplicaSetError =
@@ -133,7 +152,7 @@ export async function transferVendorDispatchToWarehouseQuantity(flowId, quantity
       if (!isReplicaSetError) {
         throw error;
       }
-      return apply(null);
+      return finish(await apply(null));
     }
   } finally {
     session.endSession();

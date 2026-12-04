@@ -9,6 +9,7 @@ import ApiError from '../../utils/ApiError.js';
 import { computeDerivedForFloor } from './vendorProductionFlowFloorPatch.js';
 import * as vendorPoReturnChallanService from './vendorPoReturnChallan.service.js';
 import { deductVerifiedQtyFromSc, getVerifiedBreakdown } from './vendorPoArticleReturn.lib.js';
+import { recordVendorQuantityEvent } from './vendorQuantityEvent.service.js';
 
 /**
  * @param {Object} user
@@ -141,6 +142,7 @@ export const finalizeVendorPoReturn = async (session, actor, reqUser) => {
       );
     }
     sc.vm4Quantity = availableVm4 - qty;
+    const vm4ReturnDelta = -qty;
     const derived = computeDerivedForFloor('secondaryChecking', {
       ...sc,
       received: Number(sc.received) || 0,
@@ -151,6 +153,13 @@ export const finalizeVendorPoReturn = async (session, actor, reqUser) => {
     });
     flow.floorQuantities.secondaryChecking = { ...sc, ...derived };
     await flow.save();
+    await recordVendorQuantityEvent({
+      kind: 'vm4',
+      sourceFloor: 'secondaryChecking',
+      quantity: vm4ReturnDelta,
+      flow,
+      user: reqUser,
+    });
 
     const product = flow.product && typeof flow.product === 'object' ? flow.product : {};
     m4Lines.push({
@@ -183,8 +192,25 @@ export const finalizeVendorPoReturn = async (session, actor, reqUser) => {
         `Article return qty ${qty} exceeds verified available (${breakdown.verifiedAvailable}) on flow`
       );
     }
-    flow.floorQuantities.secondaryChecking = deductVerifiedQtyFromSc(sc, qty);
+    const beforeM1 = Number(sc.m1Quantity) || 0;
+    const beforeVm4 = Number(sc.vm4Quantity ?? sc.m4Quantity) || 0;
+    const updatedSc = deductVerifiedQtyFromSc(sc, qty);
+    flow.floorQuantities.secondaryChecking = updatedSc;
     await flow.save();
+    await recordVendorQuantityEvent({
+      kind: 'm1',
+      sourceFloor: 'secondaryChecking',
+      quantity: Number(updatedSc.m1Quantity) - beforeM1,
+      flow,
+      user: reqUser,
+    });
+    await recordVendorQuantityEvent({
+      kind: 'vm4',
+      sourceFloor: 'secondaryChecking',
+      quantity: Number(updatedSc.vm4Quantity) - beforeVm4,
+      flow,
+      user: reqUser,
+    });
 
     const product = flow.product && typeof flow.product === 'object' ? flow.product : {};
     const productId = product._id || flow.product;

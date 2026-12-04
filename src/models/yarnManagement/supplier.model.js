@@ -107,6 +107,12 @@ const yarnDetailsSchema = mongoose.Schema(
       required: false,
       trim: true,
     },
+    /** Orderability of this shade. Missing on legacy documents means active. */
+    shadeStatus: {
+      type: String,
+      enum: ['active', 'inactive'],
+      default: 'active',
+    },
     tearweight: {
       type: Number,
       required: true,

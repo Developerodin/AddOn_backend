@@ -7,6 +7,10 @@ import ApiError from '../../utils/ApiError.js';
 import { recordVendorM3Entry } from './vendorM3Management.service.js';
 import { recordVendorM4Entry } from './vendorM4Management.service.js';
 import {
+  recordVendorFloorPatchQuantityEvents,
+  recordVendorQuantityEvent,
+} from './vendorQuantityEvent.service.js';
+import {
   applyVendorCascadeMergeIncrement,
   assessVendorM2MergeEligibility,
   bumpVendorFinalCheckingTransferredDataForM2Merge,
@@ -149,6 +153,19 @@ export const markM2MergeToM1 = async (entryId, body, user = {}) => {
   }
 
   const cascadeFloors = getVendorCascadeFloorsForM2Merge(entry.sourceFloor);
+  const beforeByFloor = new Map(
+    cascadeFloors.map((floorKey) => {
+      const fd = flow.floorQuantities?.[floorKey] || {};
+      return [
+        floorKey,
+        {
+          m1Quantity: Number(fd.m1Quantity || 0),
+          vm4Quantity: Number(fd.vm4Quantity || 0),
+          transferred: Number(fd.transferred || 0),
+        },
+      ];
+    })
+  );
   const vpoNumber = await resolveVpoNumber(flow);
   const audit = userAuditFields(user);
   const trimmedRemarks = String(remarks).trim();
@@ -180,6 +197,16 @@ export const markM2MergeToM1 = async (entryId, body, user = {}) => {
   });
 
   await flow.save();
+
+  for (const floorKey of cascadeFloors) {
+    await recordVendorFloorPatchQuantityEvents({
+      flow,
+      floorKey,
+      before: beforeByFloor.get(floorKey),
+      after: flow.floorQuantities?.[floorKey] || {},
+      user,
+    });
+  }
 
   return { entry, resolutionLog, cascadeFloors, vendorProductionFlowId: entry.vendorProductionFlowId };
 };
@@ -308,6 +335,16 @@ async function markM2TransferToDefectCategory(entryId, body, user, category) {
   });
 
   await flow.save();
+
+  if (category === 'M4' && floorKey === 'secondaryChecking') {
+    await recordVendorQuantityEvent({
+      kind: 'vm4',
+      sourceFloor: 'secondaryChecking',
+      quantity,
+      flow,
+      user,
+    });
+  }
 
   return { entry, resolutionLog };
 }

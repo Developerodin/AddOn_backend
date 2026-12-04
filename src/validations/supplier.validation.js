@@ -16,6 +16,8 @@ const yarnDetailsSchema = Joi.object().keys({
   /** Pantone name for color (maps to embedded color.pantoneName); optional */
   pantoneName: Joi.string().trim().allow('', null),
   shadeNumber: Joi.string().allow('', null).trim(),
+  /** Missing or blank stays active so older clients and imports do not deactivate shades. */
+  shadeStatus: Joi.string().valid('active', 'inactive').empty(['', null]).default('active'),
   tearweight: Joi.number().required(),
 }).or('yarnName', 'yarnType', 'yarnCatalogId').messages({
   'object.missing': 'Either yarnName, yarnType, or yarnCatalogId must be provided',

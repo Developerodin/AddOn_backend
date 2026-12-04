@@ -43,6 +43,7 @@ const reportsNavigationSchema = Joi.alternatives().try(
       'Core Report': Joi.boolean(),
       'Backlog report': Joi.boolean(),
       'Daily production summary': Joi.boolean(),
+      'Vendor daily production summary': Joi.boolean(),
       'Advanced Planning': Joi.boolean(),
       'Needle Wise Planning': Joi.boolean(),
     })

@@ -254,6 +254,15 @@ export const getDailyProductionSummary = catchAsync(async (req, res) => {
   res.send(result);
 });
 
+/** Vendor daily production summary: same matrix, vendor floors only. */
+export const getVendorDailyProductionSummary = catchAsync(async (req, res) => {
+  const year = req.query.year != null ? parseInt(String(req.query.year), 10) : undefined;
+  const month = req.query.month != null ? parseInt(String(req.query.month), 10) : undefined;
+  const includeExtraRows = String(req.query.includeExtraRows) === 'true';
+  const result = await productionService.getVendorDailyProductionSummary({ year, month, includeExtraRows });
+  res.send(result);
+});
+
 export const getKnittingFloorReport = catchAsync(async (req, res) => {
   const startDate = String(req.query.startDate ?? '').trim();
   const endDate = String(req.query.endDate ?? '').trim();

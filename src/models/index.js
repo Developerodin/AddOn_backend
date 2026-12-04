@@ -45,6 +45,7 @@ import VendorPoReturnChallan from './vendorManagement/vendorPoReturnChallan.mode
 import VendorM2Log from './vendorManagement/vendorM2Log.model.js';
 import VendorM3Log from './vendorManagement/vendorM3Log.model.js';
 import VendorM4Log from './vendorManagement/vendorM4Log.model.js';
+import VendorQuantityEventLog from './vendorManagement/vendorQuantityEventLog.model.js';
 import HelpSupportTicket from './helpSupport/ticket.model.js';
 
 export {
@@ -95,5 +96,6 @@ export {
   VendorM2Log,
   VendorM3Log,
   VendorM4Log,
+  VendorQuantityEventLog,
   HelpSupportTicket,
 };

@@ -304,6 +304,13 @@ router
   );
 
 router
+  .route('/reports/vendor-daily-production-summary')
+  .get(
+    validate(productionValidation.getVendorDailyProductionSummary),
+    productionController.getVendorDailyProductionSummary
+  );
+
+router
   .route('/reports/knitting-floor-report')
   .get(
     validate(productionValidation.getKnittingFloorReport),

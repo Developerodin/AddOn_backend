@@ -64,7 +64,7 @@ export const transferVendorProductionFlow = catchAsync(async (req, res) => {
     fromFloorKey,
     toFloorKey,
     quantity,
-    { transferItems, existingContainerBarcode }
+    { transferItems, existingContainerBarcode, user: req.user }
   );
   res.send(result);
 });

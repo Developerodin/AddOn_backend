@@ -507,6 +507,9 @@ const getDailyProductionSummary = {
   }),
 };
 
+/** Vendor daily production summary uses the same year / month / extra-rows query. */
+const getVendorDailyProductionSummary = getDailyProductionSummary;
+
 /** Knitting floor: order/article/machine activity in an IST date range. */
 const getKnittingFloorReport = {
   query: Joi.object().keys({
@@ -914,6 +917,7 @@ export default {
   getCoreReport,
   getBacklogReport,
   getDailyProductionSummary,
+  getVendorDailyProductionSummary,
   getKnittingFloorReport,
 
   // Logging validations

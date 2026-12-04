@@ -86,6 +86,7 @@ const userSchema = mongoose.Schema(
           'Core Report': false,
           'Backlog report': false,
           'Daily production summary': false,
+          'Vendor daily production summary': false,
           'Advanced Planning': false,
           'Needle Wise Planning': false,
         },

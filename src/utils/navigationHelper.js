@@ -20,6 +20,7 @@ export const DEFAULT_NAVIGATION = {
     'Core Report': false,
     'Backlog report': false,
     'Daily production summary': false,
+    'Vendor daily production summary': false,
     'Advanced Planning': false,
     'Needle Wise Planning': false,
   },
@@ -147,6 +148,7 @@ export const ROLE_NAVIGATION_TEMPLATES = {
       'Core Report': true,
       'Backlog report': true,
       'Daily production summary': true,
+      'Vendor daily production summary': true,
       'Advanced Planning': true,
       'Needle Wise Planning': true,
     },
@@ -269,6 +271,7 @@ export const ROLE_NAVIGATION_TEMPLATES = {
       'Core Report': false,
       'Backlog report': false,
       'Daily production summary': false,
+      'Vendor daily production summary': false,
       'Advanced Planning': false,
       'Needle Wise Planning': false,
     },
@@ -425,6 +428,7 @@ export const backfillMissingReports = (navigation) => {
         'Core Report': true,
         'Backlog report': true,
         'Daily production summary': true,
+        'Vendor daily production summary': true,
         'Advanced Planning': true,
         'Needle Wise Planning': true,
       },
@@ -444,6 +448,8 @@ export const backfillMissingReports = (navigation) => {
       'Core Report': productionOrders,
       'Backlog report': productionOrders,
       'Daily production summary': productionOrders,
+      'Vendor daily production summary':
+        Boolean(navigation['Vendor PO']?.['Secondary Checking']) || productionOrders,
       'Advanced Planning': knittingFloor,
       'Needle Wise Planning': knittingFloor,
     },
@@ -568,9 +574,17 @@ export const validateNavigationStructure = (navigation) => {
     'Core Report',
     'Backlog report',
     'Daily production summary',
+    'Vendor daily production summary',
     'Advanced Planning',
     'Needle Wise Planning',
   ];
+  if (navigation.Reports && typeof navigation.Reports === 'object') {
+    if (typeof navigation.Reports['Vendor daily production summary'] !== 'boolean') {
+      const vendorSecondary = Boolean(navigation['Vendor PO']?.['Secondary Checking']);
+      navigation.Reports['Vendor daily production summary'] =
+        vendorSecondary || navigation.Reports['Daily production summary'] === true;
+    }
+  }
   if (typeof navigation.Reports === 'boolean') {
     // Legacy boolean flag is still valid
   } else if (navigation.Reports && typeof navigation.Reports === 'object') {

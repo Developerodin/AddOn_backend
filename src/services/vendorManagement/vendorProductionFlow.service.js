@@ -10,6 +10,10 @@ import { recordVendorM2Entry } from './vendorM2Management.service.js';
 import { recordVendorM3Entry } from './vendorM3Management.service.js';
 import { recordVendorM4Entry } from './vendorM4Management.service.js';
 import {
+  recordVendorFloorPatchQuantityEvents,
+  recordVendorOutboundFloorEvent,
+} from './vendorQuantityEvent.service.js';
+import {
   assertAllowedFloorKey,
   assertDispatchTransferUsesContainer,
   assertForwardFloorMove,
@@ -665,9 +669,10 @@ export const updateVendorProductionFlowFloorById = async (flowId, floorKey, body
       }
     }
 
-    if (updatedFlow && VENDOR_CHECKING_FLOORS.has(floorKey) && beforeFloorSnapshot) {
+    if (updatedFlow && beforeFloorSnapshot) {
       const afterSnap = pickFloorSnapshot(updatedFlow, floorKey);
 
+      if (VENDOR_CHECKING_FLOORS.has(floorKey)) {
       /** M2 ledger entry when M2 classified qty increases on this checking floor. */
       const m2Delta = afterSnap.m2Quantity - beforeFloorSnapshot.m2Quantity;
       if (m2Delta > 0) {
@@ -720,6 +725,15 @@ export const updateVendorProductionFlowFloorById = async (flowId, floorKey, body
           }
         }
       }
+      }
+
+      await recordVendorFloorPatchQuantityEvents({
+        flow: updatedFlow,
+        floorKey,
+        before: beforeFloorSnapshot,
+        after: afterSnap,
+        user: reqUser,
+      });
     }
 
     return updatedFlow;
@@ -989,6 +1003,15 @@ export const transferVendorProductionFlowQuantity = async (flowId, fromFloorKey,
       }
     } catch (syncErr) {
       logger.error(`[sync] vendor transfer shadow capture threw: ${syncErr && syncErr.message}`);
+    }
+    if (updatedFlow && (fromFloorKey === 'branding' || fromFloorKey === 'reBoarding')) {
+      await recordVendorOutboundFloorEvent({
+        flow: updatedFlow,
+        fromFloorKey,
+        toFloorKey,
+        quantity: qty,
+        user: opts.user,
+      });
     }
     if (vendorTransferContainerMeta && updatedFlow) {
       const o = updatedFlow.toObject ? updatedFlow.toObject() : { ...updatedFlow };

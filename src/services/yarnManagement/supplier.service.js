@@ -5,6 +5,7 @@ import ApiError from '../../utils/ApiError.js';
 import { runSyncForSupplier } from './supplierYarnCatalogSync.js';
 import { syncAllDenormalizedYarnLabelsFromCatalog } from './yarnLabelSyncFromCatalog.service.js';
 import { backfillYarnBoxCatalogIdsFromPurchaseOrders } from './yarnBoxCatalogIdBackfill.service.js';
+import { applyShadeStatusDefault } from './yarnShadeStatus.util.js';
 
 /**
  * Convert yarnDetails IDs to embedded objects
@@ -15,6 +16,7 @@ const convertYarnDetailsToEmbedded = async (yarnDetails) => {
   if (!yarnDetails || !Array.isArray(yarnDetails)) return;
   
   for (const detail of yarnDetails) {
+    applyShadeStatusDefault(detail);
     // Preserve original yarnName if provided (don't overwrite it)
     const originalYarnName = detail.yarnName ? String(detail.yarnName).trim() : null;
 
@@ -239,6 +241,7 @@ const convertYarnDetailsToEmbeddedWithSkip = async (yarnDetails) => {
   const skippedYarnNames = [];
   
   for (const detail of yarnDetails) {
+    applyShadeStatusDefault(detail);
     // Preserve original yarnName if provided (don't overwrite it)
     const originalYarnName = detail.yarnName ? String(detail.yarnName).trim() : null;
 
