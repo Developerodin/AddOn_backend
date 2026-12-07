@@ -84,6 +84,11 @@ const userSchema = mongoose.Schema(
           'Article Dashboard': false,
         },
         Reports: {
+          'Yarn Demand': false,
+          'Live Inventory': false,
+          'Yarn Stock Report': false,
+          'PO Analytics': false,
+          'Yarn Analytics': false,
           'Invoice Report': false,
           'Production order summary': false,
           'Core Report': false,
@@ -93,6 +98,11 @@ const userSchema = mongoose.Schema(
           'Advanced Planning': false,
           'Needle Wise Planning': false,
           'Order Tracker': false,
+          'Warehouse stock': false,
+          'Inward report': false,
+          'Order fulfilment report': false,
+          'Return report': false,
+          'Article reports': false,
           'Sales report': false,
         },
         Catalog: {

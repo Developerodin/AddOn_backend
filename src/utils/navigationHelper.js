@@ -18,6 +18,11 @@ export const DEFAULT_NAVIGATION = {
     'Article Dashboard': false,
   },
   Reports: {
+    'Yarn Demand': false,
+    'Live Inventory': false,
+    'Yarn Stock Report': false,
+    'PO Analytics': false,
+    'Yarn Analytics': false,
     'Invoice Report': false,
     'Production order summary': false,
     'Core Report': false,
@@ -27,6 +32,11 @@ export const DEFAULT_NAVIGATION = {
     'Advanced Planning': false,
     'Needle Wise Planning': false,
     'Order Tracker': false,
+    'Warehouse stock': false,
+    'Inward report': false,
+    'Order fulfilment report': false,
+    'Return report': false,
+    'Article reports': false,
     'Sales report': false,
   },
   Catalog: {
@@ -151,6 +161,11 @@ export const ROLE_NAVIGATION_TEMPLATES = {
       'Article Dashboard': true,
     },
     Reports: {
+      'Yarn Demand': true,
+      'Live Inventory': true,
+      'Yarn Stock Report': true,
+      'PO Analytics': true,
+      'Yarn Analytics': true,
       'Invoice Report': true,
       'Production order summary': true,
       'Core Report': true,
@@ -160,6 +175,11 @@ export const ROLE_NAVIGATION_TEMPLATES = {
       'Advanced Planning': true,
       'Needle Wise Planning': true,
       'Order Tracker': true,
+      'Warehouse stock': true,
+      'Inward report': true,
+      'Order fulfilment report': true,
+      'Return report': true,
+      'Article reports': true,
       'Sales report': true,
     },
     Catalog: {
@@ -279,6 +299,11 @@ export const ROLE_NAVIGATION_TEMPLATES = {
       'Article Dashboard': true,
     },
     Reports: {
+      'Yarn Demand': false,
+      'Live Inventory': false,
+      'Yarn Stock Report': false,
+      'PO Analytics': false,
+      'Yarn Analytics': false,
       'Invoice Report': false,
       'Production order summary': false,
       'Core Report': false,
@@ -288,6 +313,11 @@ export const ROLE_NAVIGATION_TEMPLATES = {
       'Advanced Planning': false,
       'Needle Wise Planning': false,
       'Order Tracker': false,
+      'Warehouse stock': false,
+      'Inward report': false,
+      'Order fulfilment report': false,
+      'Return report': false,
+      'Article reports': false,
       'Sales report': true,
     },
     Catalog: {
@@ -418,6 +448,61 @@ export const getDefaultNavigationByRole = (role) => {
 };
 
 /**
+ * Older yarn and warehouse flags that used to show the moved report links.
+ * @param {Object} navigation
+ * @returns {Object<string, boolean>}
+ */
+const inferredMovedReports = (navigation) => {
+  const yarn = navigation['Yarn Management'] || {};
+  const yarnDash = yarn.Dashboard === true;
+  const yarnAnalytics = yarn['Analytics & reports'] === true;
+  const warehouseReports = navigation['Warehouse Management']?.Reports === true;
+  const reports = navigation.Reports && typeof navigation.Reports === 'object' ? navigation.Reports : {};
+  const legacyReportOn = [
+    'Invoice Report',
+    'Production order summary',
+    'Core Report',
+    'Backlog report',
+    'Daily production summary',
+    'Vendor daily production summary',
+    'Advanced Planning',
+    'Needle Wise Planning',
+    'Order Tracker',
+    'Sales report',
+  ].some((key) => reports[key] === true);
+  return {
+    'Yarn Demand': yarnDash || yarnAnalytics,
+    'Live Inventory': yarnDash,
+    'Yarn Stock Report': yarnAnalytics,
+    'PO Analytics': yarnAnalytics,
+    'Yarn Analytics': yarnAnalytics,
+    'Warehouse stock': warehouseReports,
+    'Inward report': warehouseReports,
+    'Order fulfilment report': warehouseReports,
+    'Return report': warehouseReports,
+    'Article reports': legacyReportOn,
+  };
+};
+
+/**
+ * Writes missing moved-report flags without overwriting an explicit false.
+ * @param {Object} navigation
+ * @param {Object} reports
+ * @returns {boolean} True when a key was added
+ */
+const fillMovedReportFlags = (navigation, reports) => {
+  const inferred = inferredMovedReports(navigation);
+  let changed = false;
+  Object.entries(inferred).forEach(([key, value]) => {
+    if (typeof reports[key] !== 'boolean') {
+      reports[key] = value;
+      changed = true;
+    }
+  });
+  return changed;
+};
+
+/**
  * Infer Reports flags from parent pages when a stored nav object has no Reports key.
  * Skips partial patches that do not look like a full navigation document.
  * @param {Object} navigation
@@ -438,6 +523,11 @@ export const backfillMissingReports = (navigation) => {
     return {
       ...navigation,
       Reports: {
+        'Yarn Demand': true,
+        'Live Inventory': true,
+        'Yarn Stock Report': true,
+        'PO Analytics': true,
+        'Yarn Analytics': true,
         'Invoice Report': true,
         'Production order summary': true,
         'Core Report': true,
@@ -447,6 +537,11 @@ export const backfillMissingReports = (navigation) => {
         'Advanced Planning': true,
         'Needle Wise Planning': true,
         'Order Tracker': true,
+        'Warehouse stock': true,
+        'Inward report': true,
+        'Order fulfilment report': true,
+        'Return report': true,
+        'Article reports': true,
         'Sales report': true,
       },
     };
@@ -460,6 +555,9 @@ export const backfillMissingReports = (navigation) => {
     }
     if (typeof reports['Sales report'] !== 'boolean') {
       reports['Sales report'] = navigation.Sales?.['All Sales'] === true;
+      changed = true;
+    }
+    if (fillMovedReportFlags(navigation, reports)) {
       changed = true;
     }
     if (!changed) {
@@ -476,6 +574,11 @@ export const backfillMissingReports = (navigation) => {
   return {
     ...navigation,
     Reports: {
+      'Yarn Demand': Boolean(navigation['Yarn Management']?.Dashboard) || Boolean(navigation['Yarn Management']?.['Analytics & reports']),
+      'Live Inventory': Boolean(navigation['Yarn Management']?.Dashboard),
+      'Yarn Stock Report': Boolean(navigation['Yarn Management']?.['Analytics & reports']),
+      'PO Analytics': Boolean(navigation['Yarn Management']?.['Analytics & reports']),
+      'Yarn Analytics': Boolean(navigation['Yarn Management']?.['Analytics & reports']),
       'Invoice Report': vendorList,
       'Production order summary': productionOrders,
       'Core Report': productionOrders,
@@ -486,6 +589,11 @@ export const backfillMissingReports = (navigation) => {
       'Advanced Planning': knittingFloor,
       'Needle Wise Planning': knittingFloor,
       'Order Tracker': productionOrders,
+      'Warehouse stock': Boolean(navigation['Warehouse Management']?.Reports),
+      'Inward report': Boolean(navigation['Warehouse Management']?.Reports),
+      'Order fulfilment report': Boolean(navigation['Warehouse Management']?.Reports),
+      'Return report': Boolean(navigation['Warehouse Management']?.Reports),
+      'Article reports': vendorList || productionOrders || knittingFloor || Boolean(navigation.Sales?.['All Sales']),
       'Sales report': Boolean(navigation.Sales?.['All Sales']),
     },
   };
@@ -604,6 +712,11 @@ export const validateNavigationStructure = (navigation) => {
   }
 
   const reportKeys = [
+    'Yarn Demand',
+    'Live Inventory',
+    'Yarn Stock Report',
+    'PO Analytics',
+    'Yarn Analytics',
     'Invoice Report',
     'Production order summary',
     'Core Report',
@@ -613,6 +726,11 @@ export const validateNavigationStructure = (navigation) => {
     'Advanced Planning',
     'Needle Wise Planning',
     'Order Tracker',
+    'Warehouse stock',
+    'Inward report',
+    'Order fulfilment report',
+    'Return report',
+    'Article reports',
     'Sales report',
   ];
   if (navigation.Reports && typeof navigation.Reports === 'object') {
@@ -627,6 +745,7 @@ export const validateNavigationStructure = (navigation) => {
       navigation.Reports['Vendor daily production summary'] =
         vendorSecondary || navigation.Reports['Daily production summary'] === true;
     }
+    fillMovedReportFlags(navigation, navigation.Reports);
   }
   if (typeof navigation.Reports === 'boolean') {
     // Legacy boolean flag is still valid

@@ -41,6 +41,11 @@ const reportsNavigationSchema = Joi.alternatives().try(
   Joi.boolean(),
   Joi.object()
     .keys({
+      'Yarn Demand': Joi.boolean(),
+      'Live Inventory': Joi.boolean(),
+      'Yarn Stock Report': Joi.boolean(),
+      'PO Analytics': Joi.boolean(),
+      'Yarn Analytics': Joi.boolean(),
       'Invoice Report': Joi.boolean(),
       'Production order summary': Joi.boolean(),
       'Core Report': Joi.boolean(),
@@ -50,6 +55,11 @@ const reportsNavigationSchema = Joi.alternatives().try(
       'Advanced Planning': Joi.boolean(),
       'Needle Wise Planning': Joi.boolean(),
       'Order Tracker': Joi.boolean(),
+      'Warehouse stock': Joi.boolean(),
+      'Inward report': Joi.boolean(),
+      'Order fulfilment report': Joi.boolean(),
+      'Return report': Joi.boolean(),
+      'Article reports': Joi.boolean(),
       'Sales report': Joi.boolean(),
     })
     .unknown(true)
