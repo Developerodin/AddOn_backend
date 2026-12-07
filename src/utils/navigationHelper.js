@@ -13,6 +13,9 @@ export const DEFAULT_NAVIGATION = {
     'Production Dashboard': false,
     'Vendor Dashboard': false,
     'Yarn Dashboard': false,
+    'Warehouse Dashboard': false,
+    'Sales & Order Dashboard': false,
+    'Article Dashboard': false,
   },
   Reports: {
     'Invoice Report': false,
@@ -23,6 +26,8 @@ export const DEFAULT_NAVIGATION = {
     'Vendor daily production summary': false,
     'Advanced Planning': false,
     'Needle Wise Planning': false,
+    'Order Tracker': false,
+    'Sales report': false,
   },
   Catalog: {
     Items: false,
@@ -141,6 +146,9 @@ export const ROLE_NAVIGATION_TEMPLATES = {
       'Production Dashboard': true,
       'Vendor Dashboard': true,
       'Yarn Dashboard': true,
+      'Warehouse Dashboard': true,
+      'Sales & Order Dashboard': true,
+      'Article Dashboard': true,
     },
     Reports: {
       'Invoice Report': true,
@@ -151,6 +159,8 @@ export const ROLE_NAVIGATION_TEMPLATES = {
       'Vendor daily production summary': true,
       'Advanced Planning': true,
       'Needle Wise Planning': true,
+      'Order Tracker': true,
+      'Sales report': true,
     },
     Catalog: {
       Items: true,
@@ -264,6 +274,9 @@ export const ROLE_NAVIGATION_TEMPLATES = {
       'Production Dashboard': true,
       'Vendor Dashboard': true,
       'Yarn Dashboard': true,
+      'Warehouse Dashboard': true,
+      'Sales & Order Dashboard': true,
+      'Article Dashboard': true,
     },
     Reports: {
       'Invoice Report': false,
@@ -274,6 +287,8 @@ export const ROLE_NAVIGATION_TEMPLATES = {
       'Vendor daily production summary': false,
       'Advanced Planning': false,
       'Needle Wise Planning': false,
+      'Order Tracker': false,
+      'Sales report': true,
     },
     Catalog: {
       Items: true,
@@ -431,11 +446,29 @@ export const backfillMissingReports = (navigation) => {
         'Vendor daily production summary': true,
         'Advanced Planning': true,
         'Needle Wise Planning': true,
+        'Order Tracker': true,
+        'Sales report': true,
       },
     };
   }
   if (navigation.Reports && typeof navigation.Reports === 'object') {
-    return navigation;
+    const reports = { ...navigation.Reports };
+    let changed = false;
+    if (typeof reports['Order Tracker'] !== 'boolean') {
+      reports['Order Tracker'] = reports['Production order summary'] === true;
+      changed = true;
+    }
+    if (typeof reports['Sales report'] !== 'boolean') {
+      reports['Sales report'] = navigation.Sales?.['All Sales'] === true;
+      changed = true;
+    }
+    if (!changed) {
+      return navigation;
+    }
+    return {
+      ...navigation,
+      Reports: reports,
+    };
   }
   const vendorList = Boolean(navigation['Vendor PO']?.['Vendor List']);
   const productionOrders = Boolean(navigation['Production Planning']?.['Production Orders']);
@@ -452,6 +485,8 @@ export const backfillMissingReports = (navigation) => {
         Boolean(navigation['Vendor PO']?.['Secondary Checking']) || productionOrders,
       'Advanced Planning': knittingFloor,
       'Needle Wise Planning': knittingFloor,
+      'Order Tracker': productionOrders,
+      'Sales report': Boolean(navigation.Sales?.['All Sales']),
     },
   };
 };
@@ -577,8 +612,16 @@ export const validateNavigationStructure = (navigation) => {
     'Vendor daily production summary',
     'Advanced Planning',
     'Needle Wise Planning',
+    'Order Tracker',
+    'Sales report',
   ];
   if (navigation.Reports && typeof navigation.Reports === 'object') {
+    if (typeof navigation.Reports['Order Tracker'] !== 'boolean') {
+      navigation.Reports['Order Tracker'] = navigation.Reports['Production order summary'] === true;
+    }
+    if (typeof navigation.Reports['Sales report'] !== 'boolean') {
+      navigation.Reports['Sales report'] = navigation.Sales?.['All Sales'] === true;
+    }
     if (typeof navigation.Reports['Vendor daily production summary'] !== 'boolean') {
       const vendorSecondary = Boolean(navigation['Vendor PO']?.['Secondary Checking']);
       navigation.Reports['Vendor daily production summary'] =

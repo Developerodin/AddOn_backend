@@ -110,6 +110,14 @@ export const getYarnClosingTrend = {
     .prefs({ convert: true }),
 };
 
+/** Yarn reports dashboard. from/to are inclusive dates, max 62 days, checked in the service. */
+export const getYarnReportsDashboard = {
+  query: Joi.object().keys({
+    from: isoCalendarDate.optional(),
+    to: isoCalendarDate.optional(),
+  }),
+};
+
 export const getYarnTransactionAnalytics = {
   query: dateRangeWithOrder({
     yarn_catalog_id: Joi.string().custom(objectId).optional(),

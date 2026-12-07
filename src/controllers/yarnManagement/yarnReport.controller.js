@@ -5,6 +5,7 @@ import * as yarnSnapshotBoundsService from '../../services/yarnManagement/yarnSn
 import * as yarnPoStorageReportService from '../../services/yarnManagement/yarnPoStorageReport.service.js';
 import * as yarnPoBoxAuditService from '../../services/yarnManagement/yarnPoBoxAudit.service.js';
 import * as yarnReportAnalyticsService from '../../services/yarnManagement/yarnReportAnalytics.service.js';
+import { getYarnReportsDashboard as loadYarnReportsDashboard } from '../../services/yarnManagement/yarnReportsDashboard.service.js';
 
 /**
  * GET /yarn-management/yarn-report
@@ -107,6 +108,18 @@ export const getYarnClosingTrend = catchAsync(async (req, res) => {
  * GET /yarn-management/yarn-report/transaction-analytics
  * YarnTransaction kg totals by type for a date range.
  */
+/**
+ * GET /yarn-management/yarn-report/dashboard-summary
+ * Slim totals for the five Reports → Yarn screens.
+ */
+export const getYarnReportsDashboard = catchAsync(async (req, res) => {
+  const result = await loadYarnReportsDashboard({
+    from: req.query.from,
+    to: req.query.to,
+  });
+  res.send(result);
+});
+
 export const getYarnTransactionAnalytics = catchAsync(async (req, res) => {
   const q = req.query;
   const payload = await yarnReportAnalyticsService.getTransactionAnalytics({

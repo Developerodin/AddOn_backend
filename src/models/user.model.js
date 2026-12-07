@@ -79,6 +79,9 @@ const userSchema = mongoose.Schema(
           'Production Dashboard': false,
           'Vendor Dashboard': false,
           'Yarn Dashboard': false,
+          'Warehouse Dashboard': false,
+          'Sales & Order Dashboard': false,
+          'Article Dashboard': false,
         },
         Reports: {
           'Invoice Report': false,
@@ -89,6 +92,8 @@ const userSchema = mongoose.Schema(
           'Vendor daily production summary': false,
           'Advanced Planning': false,
           'Needle Wise Planning': false,
+          'Order Tracker': false,
+          'Sales report': false,
         },
         Catalog: {
           Items: false,

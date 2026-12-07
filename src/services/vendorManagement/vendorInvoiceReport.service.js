@@ -111,23 +111,18 @@ const buildReportRow = (po, lot, lotFlows, stnQtyMap) => {
 };
 
 /**
- * Paginated vendor invoice report: one row per received lot/invoice.
- * @param {{ search?: string, from?: Date|string, to?: Date|string }} filter
- * @param {{ page?: number|string, limit?: number|string }} options
- * @returns {Promise<{ results: Array<Object>, page: number, limit: number, totalPages: number, totalResults: number }>}
+ * Every Vendor Report row for a filter, before pagination.
+ * Same lot, flow, and STN join as the on-screen report.
+ * @param {{ search?: string, from?: Date|string, to?: Date|string }} [filter]
+ * @returns {Promise<Array<Object>>}
  */
-export const queryVendorInvoiceReport = async (filter = {}, options = {}) => {
-  const page = Math.max(1, parseInt(options.page, 10) || 1);
-  const limit = Math.min(MAX_LIMIT, Math.max(1, parseInt(options.limit, 10) || DEFAULT_LIMIT));
-
+export const collectVendorInvoiceRows = async (filter = {}) => {
   const pos = await VendorPurchaseOrder.find(buildPoMongoFilter(filter))
     .select('vpoNumber vendorName createDate goodsReceivedDate total receivedLotDetails packListDetails')
     .sort({ createDate: -1 })
     .lean();
 
-  if (!pos.length) {
-    return { results: [], page, limit, totalPages: 1, totalResults: 0 };
-  }
+  if (!pos.length) return [];
 
   const poIds = pos.map((po) => po._id);
   const vpoNumbers = pos.map((po) => po.vpoNumber).filter(Boolean);
@@ -161,6 +156,19 @@ export const queryVendorInvoiceReport = async (filter = {}, options = {}) => {
     }
   }
 
+  return rows;
+};
+
+/**
+ * Paginated vendor invoice report: one row per received lot/invoice.
+ * @param {{ search?: string, from?: Date|string, to?: Date|string }} filter
+ * @param {{ page?: number|string, limit?: number|string }} options
+ * @returns {Promise<{ results: Array<Object>, page: number, limit: number, totalPages: number, totalResults: number }>}
+ */
+export const queryVendorInvoiceReport = async (filter = {}, options = {}) => {
+  const page = Math.max(1, parseInt(options.page, 10) || 1);
+  const limit = Math.min(MAX_LIMIT, Math.max(1, parseInt(options.limit, 10) || DEFAULT_LIMIT));
+  const rows = await collectVendorInvoiceRows(filter);
   const totalResults = rows.length;
   const totalPages = Math.max(1, Math.ceil(totalResults / limit) || 1);
   const start = (page - 1) * limit;

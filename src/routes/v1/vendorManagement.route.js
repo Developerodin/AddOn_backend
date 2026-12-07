@@ -6,6 +6,8 @@ import * as vendorManagementController from '../../controllers/vendorManagement/
 import * as vendorM2M3M4Controller from '../../controllers/vendorManagement/vendorM2M3M4Management.controller.js';
 import * as vendorDispatchTransferNoteController from '../../controllers/vendorManagement/vendorDispatchTransferNote.controller.js';
 import * as vendorInvoiceReportController from '../../controllers/vendorManagement/vendorInvoiceReport.controller.js';
+import * as vendorReportsDashboardController from '../../controllers/vendorManagement/vendorReportsDashboard.controller.js';
+import * as vendorReportsDashboardValidation from '../../validations/vendorReportsDashboard.validation.js';
 import vendorManagementPoRoute from './vendorManagementPo.route.js';
 import vendorManagementBoxRoute from './vendorManagementBox.route.js';
 import vendorGrnRoute from './vendorGrn.route.js';
@@ -133,6 +135,14 @@ router
     auth(),
     validate(vendorManagementValidation.getVendorInvoiceReport),
     vendorInvoiceReportController.getVendorInvoiceReport
+  );
+
+router
+  .route('/reports/dashboard-summary')
+  .get(
+    auth(),
+    validate(vendorReportsDashboardValidation.getVendorReportsDashboard),
+    vendorReportsDashboardController.getVendorReportsDashboard
   );
 
 router

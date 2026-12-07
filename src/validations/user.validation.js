@@ -29,6 +29,9 @@ const dashboardNavigationSchema = Joi.alternatives().try(
       'Production Dashboard': Joi.boolean(),
       'Vendor Dashboard': Joi.boolean(),
       'Yarn Dashboard': Joi.boolean(),
+      'Warehouse Dashboard': Joi.boolean(),
+      'Sales & Order Dashboard': Joi.boolean(),
+      'Article Dashboard': Joi.boolean(),
     })
     .unknown(true)
 );
@@ -46,6 +49,8 @@ const reportsNavigationSchema = Joi.alternatives().try(
       'Vendor daily production summary': Joi.boolean(),
       'Advanced Planning': Joi.boolean(),
       'Needle Wise Planning': Joi.boolean(),
+      'Order Tracker': Joi.boolean(),
+      'Sales report': Joi.boolean(),
     })
     .unknown(true)
 );

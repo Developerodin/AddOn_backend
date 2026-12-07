@@ -40,10 +40,11 @@ const loadOrderTrackingReport = async (orderId) => {
   }
 
   // Get order logs
+  // userId is sometimes the string "system", which cannot be cast to ObjectId.
   const logs = await ArticleLog.find({ orderId })
     .sort({ timestamp: 1 })
     .populate('articleId', 'articleNumber')
-    .populate('userId', 'name email');
+    .lean();
 
   // Calculate order progress
   const totalArticles = order.articles.length;
@@ -103,12 +104,12 @@ const loadOrderTrackingReport = async (orderId) => {
     toFloor: log.toFloor,
     remarks: log.remarks,
     timestamp: log.timestamp,
-    user: log.userId ? {
+    user: log.userId && typeof log.userId === 'object' ? {
       id: log.userId._id,
       name: log.userId.name,
       email: log.userId.email
     } : null,
-    article: log.articleId ? {
+    article: log.articleId && typeof log.articleId === 'object' ? {
       id: log.articleId._id,
       articleNumber: log.articleId.articleNumber
     } : null

@@ -25,6 +25,10 @@ router
   .get(validate(yarnReportValidation.getYarnClosingTrend), yarnReportController.getYarnClosingTrend);
 
 router
+  .route('/dashboard-summary')
+  .get(validate(yarnReportValidation.getYarnReportsDashboard), yarnReportController.getYarnReportsDashboard);
+
+router
   .route('/transaction-analytics')
   .get(
     validate(yarnReportValidation.getYarnTransactionAnalytics),

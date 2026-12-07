@@ -19,7 +19,7 @@ import {
 import { removeProductionOrderFromAssignments, removeArticleFromAssignments } from './machineOrderAssignment.service.js';
 import logger from '../../config/logger.js';
 import { captureProductionOrderCreated, isApplyPilotEnabled } from '../sync/syncPilotCapture.js';
-import { buildSupervisorSearchClause, querySupervisorOrderList } from './supervisorListQuery.helper.js';
+import { buildSupervisorSearchClause, querySupervisorOrderList, queryTrackerOrderList } from './supervisorListQuery.helper.js';
 import {
   cachedRead,
   invalidateProductionData,
@@ -257,6 +257,9 @@ const loadProductionOrders = async (filter, options = {}) => {
   const { view, ...pageOptions } = options;
   if (view === 'list') {
     return querySupervisorOrderList(finalFilter, pageOptions);
+  }
+  if (view === 'tracker') {
+    return queryTrackerOrderList(finalFilter, pageOptions);
   }
 
   return ProductionOrder.paginate(finalFilter, {

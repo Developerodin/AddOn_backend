@@ -13,8 +13,11 @@ import pickListBatchRoute from './pickListBatch.route.js';
 import scanningRoute from './scanning.route.js';
 import invoiceRoute from './invoice.route.js';
 import warehouseReturnRoute from './warehouseReturn.route.js';
+import warehouseReportsDashboardRoute from './warehouseReportsDashboard.route.js';
 
 const router = express.Router();
+
+router.use('/reports', warehouseReportsDashboardRoute);
 
 router.use('/orders', orderRoute);
 router.use('/inward', inwardRoute);

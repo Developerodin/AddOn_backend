@@ -4,6 +4,7 @@ import { bulkImportMiddleware, validateBulkImportSize } from '../../middlewares/
 import * as productionValidation from '../../validations/production.validation.js';
 import * as machineOrderAssignmentValidation from '../../validations/machineOrderAssignment.validation.js';
 import * as productionDashboardValidation from '../../validations/productionDashboard.validation.js';
+import * as articleReportsDashboardValidation from '../../validations/articleReportsDashboard.validation.js';
 import * as productionController from '../../controllers/production.controller.js';
 import * as dispatchTransferNoteController from '../../controllers/production/dispatchTransferNote.controller.js';
 import * as productionDashboardController from '../../controllers/production/productionDashboard.controller.js';
@@ -289,6 +290,14 @@ router
   .get(validate(productionValidation.getCoreReport), productionController.getCoreReport);
 
 router
+  .route('/reports/article-position')
+  .get(validate(productionValidation.getArticlePositionReport), productionController.getArticlePositionReport);
+
+router
+  .route('/reports/article-dashboard-summary')
+  .get(validate(articleReportsDashboardValidation.getArticleReportsDashboard), productionController.getArticleReportsDashboard);
+
+router
   .route('/reports/knitting-pending-buckets')
   .get(productionController.getKnittingPendingBuckets);
 
@@ -301,6 +310,13 @@ router
   .get(
     validate(productionValidation.getDailyProductionSummary),
     productionController.getDailyProductionSummary
+  );
+
+router
+  .route('/reports/dashboard-summary')
+  .get(
+    validate(productionValidation.getProductionReportsDashboard),
+    productionController.getProductionReportsDashboard
   );
 
 router

@@ -19,9 +19,11 @@ export * from './log.service.js';
 export * from './report.service.js';
 export * from './orderSummaryReport.service.js';
 export * from './coreReport.service.js';
+export * from './articlePositionReport.service.js';
 export * from './knittingPendingBuckets.service.js';
 export * from './backlogReport.service.js';
 export * from './dailyProductionSummary.service.js';
+export * from './productionReportsDashboard.service.js';
 export * from './vendorDailyProductionSummary.service.js';
 export * from './knittingFloorReport.service.js';
 

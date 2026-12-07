@@ -491,10 +491,30 @@ const getCoreReport = {
 
 export { getCoreReport };
 
+/** Article position: warehouse, floors, vendor pending, sales, and stock projection per factory code. */
+const getArticlePositionReport = {
+  query: Joi.object().keys({
+    search: Joi.string().min(1).max(80),
+    limit: Joi.number().integer().min(1).max(10000),
+    page: Joi.number().integer().min(1),
+    sortBy: Joi.string(),
+  }),
+};
+
+export { getArticlePositionReport };
+
 const getBacklogReport = {
   query: Joi.object().keys({
     year: Joi.number().integer().min(2020).max(2100),
     month: Joi.number().integer().min(1).max(12),
+  }),
+};
+
+/** Production reports dashboard: from/to are inclusive IST dates, max 62 days. */
+const getProductionReportsDashboard = {
+  query: Joi.object().keys({
+    from: Joi.string().pattern(/^\d{4}-\d{2}-\d{2}$/),
+    to: Joi.string().pattern(/^\d{4}-\d{2}-\d{2}$/),
   }),
 };
 
@@ -915,8 +935,10 @@ export default {
   getArticleWiseData,
   getOrderSummaryReport,
   getCoreReport,
+  getArticlePositionReport,
   getBacklogReport,
   getDailyProductionSummary,
+  getProductionReportsDashboard,
   getVendorDailyProductionSummary,
   getKnittingFloorReport,
 

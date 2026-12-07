@@ -230,6 +230,28 @@ export const getCoreReport = catchAsync(async (req, res) => {
 });
 
 /**
+ * Article position: warehouse, QC, production, vendor pending, sales, and projection per factory code.
+ */
+export const getArticlePositionReport = catchAsync(async (req, res) => {
+  const filter = pick(req.query, ['search']);
+  const options = pick(req.query, ['limit', 'page', 'sortBy']);
+  if (options.limit) options.limit = parseInt(options.limit, 10);
+  if (options.page) options.page = parseInt(options.page, 10);
+  const result = await productionService.getArticlePositionReport(filter, options);
+  res.send(result);
+});
+
+/**
+ * Article reports dashboard: the same footer totals, plus the largest pipelines and vendors.
+ */
+export const getArticleReportsDashboard = catchAsync(async (req, res) => {
+  const result = await productionService.getArticleReportsDashboard({
+    factoryCode: req.query.factoryCode,
+  });
+  res.send(result);
+});
+
+/**
  * Factory-wide knitting pending split into buckets (on machine, unplanned,
  * short closed, closed on machine, on hold) plus a per-needle breakdown.
  * Lets the Needle Wise report reconcile against the Order Summary.
@@ -251,6 +273,17 @@ export const getDailyProductionSummary = catchAsync(async (req, res) => {
   const month = req.query.month != null ? parseInt(String(req.query.month), 10) : undefined;
   const includeExtraRows = String(req.query.includeExtraRows) === 'true';
   const result = await productionService.getDailyProductionSummary({ year, month, includeExtraRows });
+  res.send(result);
+});
+
+/**
+ * Slim KPI payload for the seven production reports.
+ */
+export const getProductionReportsDashboard = catchAsync(async (req, res) => {
+  const result = await productionService.getProductionReportsDashboard({
+    from: req.query.from,
+    to: req.query.to,
+  });
   res.send(result);
 });
 
