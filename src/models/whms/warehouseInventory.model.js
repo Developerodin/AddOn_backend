@@ -69,6 +69,8 @@ const warehouseInventorySchema = mongoose.Schema(
 );
 
 warehouseInventorySchema.index({ itemId: 1, styleCodeId: 1 });
+/** Stock report and the inventory list both sort newest first. */
+warehouseInventorySchema.index({ createdAt: -1 });
 
 warehouseInventorySchema.pre('validate', function warehouseInventoryValidate(next) {
   const total = this.totalQuantity ?? 0;

@@ -46,6 +46,42 @@ const refId = (ref) => {
  * @param {string} yarnName
  * @returns {number}
  */
+/**
+ * Issued transactions for the pending orders.
+ * `orderId` hits `{ orderId, transactionType }`. Rows with no order id are
+ * loaded by order number, which is the only extra set the old `$or` kept
+ * after matching.
+ * @param {string[]} orderIds
+ * @param {string[]} orderNumbers
+ * @returns {Promise<Array<Record<string, unknown>>>}
+ */
+const loadIssuedTransactions = async (orderIds, orderNumbers) => {
+  const select = 'transactionType transactionNetWeight yarnName orderId orderno articleId articleNumber';
+  const [byOrderId, byOrderNumber] = await Promise.all([
+    orderIds.length
+      ? YarnTransaction.find({
+          transactionType: 'yarn_issued',
+          orderId: { $in: orderIds },
+        })
+          .select(select)
+          .lean()
+      : [],
+    orderNumbers.length
+      ? YarnTransaction.find({
+          transactionType: 'yarn_issued',
+          orderno: { $in: orderNumbers },
+          orderId: null,
+        })
+          .select(select)
+          .lean()
+      : [],
+  ]);
+
+  if (!byOrderNumber.length) return byOrderId;
+  const seen = new Set(byOrderId.map((row) => String(row._id)));
+  return byOrderId.concat(byOrderNumber.filter((row) => !seen.has(String(row._id))));
+};
+
 const sumIssuedGramsForLine = (
   transactions,
   orderId,
@@ -109,8 +145,8 @@ const loadYarnIssuePendingSummary = async (state) => {
     isActive: true,
     'productionOrderItems.0': { $exists: true },
   })
-    .populate('productionOrderItems.productionOrder')
-    .populate('productionOrderItems.article')
+    .populate({ path: 'productionOrderItems.productionOrder', select: 'orderNumber' })
+    .populate({ path: 'productionOrderItems.article', select: 'articleNumber plannedQuantity' })
     .lean();
 
   /** @type {Map<string, { orderId: string, orderNumber: string, articleId: string, articleNumber: string, plannedQty: number }>} */
@@ -160,7 +196,22 @@ const loadYarnIssuePendingSummary = async (state) => {
   }
 
   const factoryCodes = [...new Set(lines.map((l) => l.articleNumber).filter(Boolean))];
-  const products = await getProductsByFactoryCodes(factoryCodes);
+  const orderIds = [...new Set(lines.map((l) => l.orderId))];
+  const orderNumbers = [...new Set(lines.map((l) => l.orderNumber).filter(Boolean))];
+
+  const stockPromise = getShortTermConeStockByYarnKeys().then(
+    (value) => value,
+    (err) => {
+      state.degraded = true;
+      console.error('[getYarnIssuePendingSummary] short-term stock:', err?.message || err);
+      return { byCatalogId: {}, byYarnName: {} };
+    }
+  );
+
+  const [products, transactions] = await Promise.all([
+    getProductsByFactoryCodes(factoryCodes),
+    loadIssuedTransactions(orderIds, orderNumbers),
+  ]);
   /** @type {Map<string, Record<string, unknown>>} */
   const productByFactory = new Map();
   for (const p of products) {
@@ -168,20 +219,6 @@ const loadYarnIssuePendingSummary = async (state) => {
       productByFactory.set(String(p.factoryCode).trim().toLowerCase(), p);
     }
   }
-
-  const orderIds = [...new Set(lines.map((l) => l.orderId))];
-  const orderNumbers = [...new Set(lines.map((l) => l.orderNumber).filter(Boolean))];
-
-  const orTxn = [
-    ...(orderIds.length ? [{ orderId: { $in: orderIds } }] : []),
-    ...(orderNumbers.length ? [{ orderno: { $in: orderNumbers } }] : []),
-  ];
-  const transactions = await YarnTransaction.find({
-    transactionType: 'yarn_issued',
-    ...(orTxn.length ? { $or: orTxn } : {}),
-  })
-    .select('transactionType transactionNetWeight yarnName orderId orderno articleId articleNumber')
-    .lean();
 
   /** @type {Array<{ orderId: string, orderNumber: string, articleNumber: string, yarnCatalogId: string|null, yarnName: string, yarnType: string|null, requiredGrams: number, issuedGrams: number, outstandingGrams: number }>} */
   const detailLines = [];
@@ -265,14 +302,7 @@ const loadYarnIssuePendingSummary = async (state) => {
     (a, b) => b.totalOutstandingGrams - a.totalOutstandingGrams
   );
 
-  /** @type {{ byCatalogId: Record<string, { totalNetWeightKg: number; numberOfCones: number }>, byYarnName: Record<string, { totalNetWeightKg: number; numberOfCones: number }> }} */
-  let stMaps = { byCatalogId: {}, byYarnName: {} };
-  try {
-    stMaps = await getShortTermConeStockByYarnKeys();
-  } catch (err) {
-    state.degraded = true;
-    console.error('[getYarnIssuePendingSummary] short-term stock:', err?.message || err);
-  }
+  const stMaps = await stockPromise;
 
   /**
    * Net cone weight in short-term racks for this yarn (prefers catalog id, else normalized name).

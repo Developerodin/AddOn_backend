@@ -20,6 +20,9 @@ router
     warehouseInventoryController.getWarehouseInventories
   );
 
+/** Must be before /:inventoryId so "stock-report" is not captured as an id */
+router.get('/stock-report', auth('getOrders'), warehouseInventoryController.getWarehouseStockReport);
+
 /** Must be before /:inventoryId so "by-style-code" is not captured as an id */
 router.get(
   '/by-style-code',

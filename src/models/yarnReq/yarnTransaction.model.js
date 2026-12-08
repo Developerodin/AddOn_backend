@@ -109,6 +109,8 @@ const yarnTransactionSchema = mongoose.Schema(
   }
 );
 
+// Unscoped date bounds (dashboard activity window, latest transaction).
+yarnTransactionSchema.index({ transactionDate: -1 });
 // List + sort by date scoped by type (floor issue history, reports, etc.)
 yarnTransactionSchema.index({ transactionType: 1, transactionDate: -1 });
 yarnTransactionSchema.index({ issueBatchId: 1, yarnCatalogId: 1, transactionType: 1 });

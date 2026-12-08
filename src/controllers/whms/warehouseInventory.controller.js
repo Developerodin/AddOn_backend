@@ -3,6 +3,7 @@ import catchAsync from '../../utils/catchAsync.js';
 import pick from '../../utils/pick.js';
 import ApiError from '../../utils/ApiError.js';
 import * as warehouseInventoryService from '../../services/whms/warehouseInventory.service.js';
+import { listWarehouseStockReport } from '../../services/whms/warehouseStockReport.service.js';
 import {
   serializeWarehouseInventory,
   serializeWarehouseInventoryPage,
@@ -30,6 +31,12 @@ const createOrBulkWarehouseInventory = catchAsync(async (req, res) => {
   }
   const record = await warehouseInventoryService.createWarehouseInventory(req.body);
   res.status(httpStatus.CREATED).send(await withLogSummary(record));
+});
+
+/** Full stock snapshot used by the warehouse stock report. */
+const getWarehouseStockReport = catchAsync(async (req, res) => {
+  const result = await listWarehouseStockReport();
+  res.send(result);
 });
 
 const getWarehouseInventories = catchAsync(async (req, res) => {
@@ -86,6 +93,7 @@ export {
   createOrBulkWarehouseInventory,
   bulkImportWarehouseInventory,
   getWarehouseInventories,
+  getWarehouseStockReport,
   getWarehouseInventoryByStyleCode,
   getWarehouseInventory,
   getWarehouseInventoryLogs,

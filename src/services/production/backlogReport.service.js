@@ -16,6 +16,40 @@ const TRANSFER_ACTION_RE = /^(M1 )?Transferred from /;
 const REVERT_ACTION = 'Transfer Reverted';
 const REVERT_FLOOR_RE = /units on (.+?) \(/;
 
+/**
+ * Action ranges equivalent to /^(M1 )?Transferred from /.
+ * Pairing that regex with `timestamp: { $lt }` makes Mongo walk the whole
+ * timestamp index (hundreds of thousands of keys) before it can reject them.
+ * These bounds use the action index and still match the same strings.
+ * @type {Array<{ action: { $gte: string, $lt: string } }>}
+ */
+const TRANSFER_FROM_ACTION_RANGES = [
+  { action: { $gte: 'Transferred from ', $lt: 'Transferred from \uffff' } },
+  { action: { $gte: 'M1 Transferred from ', $lt: 'M1 Transferred from \uffff' } },
+];
+
+/**
+ * One formatter for every received-timestamp in the month build.
+ * Constructing Intl.DateTimeFormat per call was ~2s on a full article set.
+ */
+const istDateFormatter = new Intl.DateTimeFormat('en-CA', { timeZone: TIMEZONE });
+
+/**
+ * Article fields the matrix reads. The rest of floorQuantities (quality
+ * splits, remarks, item lists) is unused here and dominates the payload.
+ * @type {string}
+ */
+const BACKLOG_ARTICLE_SELECT = [
+  'createdAt',
+  'plannedQuantity',
+  ...ALL_FLOOR_KEYS.flatMap((key) => [
+    `floorQuantities.${key}.received`,
+    `floorQuantities.${key}.transferred`,
+    `floorQuantities.${key}.receivedData.transferred`,
+    `floorQuantities.${key}.receivedData.receivedTimestamp`,
+  ]),
+].join(' ');
+
 const cache = new Map();
 
 /**
@@ -58,8 +92,7 @@ const pad2 = (n) => String(n).padStart(2, '0');
  * @param {Date} date
  * @returns {string}
  */
-export const toIstDateKey = (date) =>
-  new Intl.DateTimeFormat('en-CA', { timeZone: TIMEZONE }).format(date);
+export const toIstDateKey = (date) => istDateFormatter.format(date);
 
 /**
  * Instant of IST midnight for a calendar day.
@@ -282,7 +315,7 @@ const resolvePeriod = (query) => {
  */
 const loadArticles = (monthEndExclusive) =>
   Article.find({ createdAt: { $lt: monthEndExclusive } })
-    .select('createdAt plannedQuantity floorQuantities')
+    .select(BACKLOG_ARTICLE_SELECT)
     .lean();
 
 /**
@@ -293,10 +326,7 @@ const loadArticles = (monthEndExclusive) =>
 const loadTransferLogs = (monthEndExclusive) =>
   ArticleLog.find({
     timestamp: { $lt: monthEndExclusive },
-    $or: [
-      { action: { $regex: TRANSFER_ACTION_RE } },
-      { action: REVERT_ACTION },
-    ],
+    $or: [...TRANSFER_FROM_ACTION_RANGES, { action: REVERT_ACTION }],
   })
     .select('timestamp date action quantity fromFloor remarks')
     .lean();
