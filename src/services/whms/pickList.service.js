@@ -12,6 +12,7 @@ import WarehouseOrder, {
 import { roleRights } from '../../config/roles.js';
 import { appendWarehouseInventoryLog } from './warehouseInventory.service.js';
 import { buildArticleAttrsByStyleCodeId } from './warehouseOrderCatalogEnrich.js';
+import { quantitiesForPackSlots } from './pickListPackQuantity.js';
 import { runWithOptionalMongoTransaction } from '../../utils/mongoDeployment.js';
 
 /**
@@ -242,7 +243,10 @@ async function buildExpectedPickRowsFromOrder(order) {
           quantity: item.quantity,
         });
       } else {
-        for (const child of childCodes) {
+        const slotQuantities = quantitiesForPackSlots(item.quantity, childCodes.length);
+        childCodes.forEach((child, index) => {
+          const slotQty = slotQuantities[index] || 0;
+          if (slotQty <= 0) return;
           const catalogAttrs = childAttrsByCode.get(child.styleCode) || { colour: '', pattern: '' };
           rows.push({
             ...base,
@@ -252,9 +256,9 @@ async function buildExpectedPickRowsFromOrder(order) {
             styleCode: child.styleCode,
             styleCodeId: child._id || null,
             eanCode: String(child.eanCode || '').trim(),
-            quantity: item.quantity,
+            quantity: slotQty,
           });
-        }
+        });
       }
     }
   }
@@ -298,7 +302,8 @@ async function enrichPickListGroupsWithCatalogueShades(groups) {
  *
  * Single-pair items  → 1 picklist row  (skuCode === styleCode)
  * Multi-pair items   → N picklist rows (skuCode = pairStyleCode,
- *                      styleCode = each individual code inside the pair)
+ *                      styleCode = each individual code inside the pair).
+ *                      Line quantity is total pairs, split across pack slots.
  */
 export const createPickListForOrder = async (order) => {
   const mergedDocs = mergePickListRowsByKey(await buildExpectedPickRowsFromOrder(order)).map((row) => ({
