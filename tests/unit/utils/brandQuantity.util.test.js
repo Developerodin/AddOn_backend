@@ -316,6 +316,15 @@ describe('brandQuantity.util — M2 merge brand', () => {
       const vh = merged.find((r) => r.brand === 'Van Heusen');
       expect(vh?.transferred).toBe(111);
     });
+
+    test('keeps the latest style code when the incoming line has one', () => {
+      const existing = [{ transferred: 10, brand: 'Peter England', styleCode: 'OLD' }];
+      const incoming = [{ transferred: 5, brand: 'Peter England', styleCode: 'NEW' }];
+      const merged = mergeTransferredDataByBrand(existing, incoming);
+      expect(merged).toEqual([
+        { transferred: 15, brand: 'Peter England', styleCode: 'NEW' },
+      ]);
+    });
   });
 
   describe('formatM2MergeBrandRemarks', () => {

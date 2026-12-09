@@ -1229,7 +1229,7 @@ const transferCompletedWorkToNextFloor = async (article, updateData, user = null
     if (itemsSum === newTransferQuantity) {
       const newEntries = transferItems.map((item) => ({
         transferred: item.transferred,
-        styleCode: '',
+        styleCode: String(item.styleCode || '').trim(),
         brand: item.brand || ''
       }));
       const isPartial = overrideQuantity != null && FLOORS_WITH_STYLE_TRANSFER_ITEMS.includes(sourceFloor);
@@ -2552,7 +2552,7 @@ const transferM1ToNextFloor = async (article, m1Quantity, user = null, inspectio
       }
       const newEntries = transferItems.map((item) => ({
         transferred: item.transferred,
-        styleCode: '',
+        styleCode: String(item.styleCode || '').trim(),
         brand: item.brand || '',
       }));
       sourceFloorData.transferredData = mergeTransferredDataByBrand(sourceFloorData.transferredData, newEntries);

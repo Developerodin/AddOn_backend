@@ -42,7 +42,9 @@ export function aggregateByBrand(rows) {
 }
 
 /**
- * Merge incoming brand-keyed transfer rows into existing (styleCode stored as empty).
+ * Merge incoming brand-keyed transfer rows into existing.
+ * Blank styleCode stays blank. A non-empty incoming styleCode replaces the stored one
+ * (caller passes the latest catalog code when the article skipped Branding).
  * @param {Array<{ transferred?: number, styleCode?: string, brand?: string, _id?: unknown }>} existingRows
  * @param {Array<{ transferred?: number, styleCode?: string, brand?: string }>} incomingRows
  * @returns {Array<{ transferred: number, styleCode: string, brand: string, _id?: unknown }>}
@@ -54,7 +56,7 @@ export function mergeTransferredDataByBrand(existingRows, incomingRows) {
   const cloneRow = (r) => {
     const o = typeof r?.toObject === 'function' ? r.toObject() : { ...r };
     const base = {
-      styleCode: '',
+      styleCode: String(o.styleCode ?? '').trim(),
       brand: String(o.brand ?? '').trim(),
       transferred: Math.max(0, Number(o.transferred ?? 0)),
     };
@@ -69,7 +71,7 @@ export function mergeTransferredDataByBrand(existingRows, incomingRows) {
     collapsed.set(key, {
       ...row,
       brand: row.brand,
-      styleCode: '',
+      styleCode: row.styleCode,
       transferred: (collapsed.get(key)?.transferred ?? 0) + row.transferred,
     });
   }
@@ -80,11 +82,16 @@ export function mergeTransferredDataByBrand(existingRows, incomingRows) {
     const brand = String(inc?.brand ?? '').trim();
     const key = brandKey(brand);
     if (!key) continue;
+    const incomingStyle = String(inc?.styleCode ?? '').trim();
     const prev = collapsed.get(key);
     if (prev) {
-      collapsed.set(key, { ...prev, transferred: prev.transferred + qty });
+      collapsed.set(key, {
+        ...prev,
+        transferred: prev.transferred + qty,
+        styleCode: incomingStyle || prev.styleCode,
+      });
     } else {
-      collapsed.set(key, { styleCode: '', brand, transferred: qty });
+      collapsed.set(key, { styleCode: incomingStyle, brand, transferred: qty });
     }
   }
 
