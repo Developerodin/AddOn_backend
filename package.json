@@ -44,6 +44,7 @@
     "audit:yarn-lt-st-recon": "cross-env NODE_ENV=development node src/scripts/audit-yarn-lt-st-weight-reconciliation.js",
     "audit:yarn-lt-st-recon:csv": "cross-env NODE_ENV=development node src/scripts/audit-yarn-lt-st-weight-reconciliation.js --output-csv=./yarn-lt-st-audit.csv",
     "report:storage-inventory": "node src/scripts/compare-storage-inventory-apis.js",
+    "fix:pick-pack-qty": "cross-env NODE_ENV=development node src/scripts/fix-pick-list-pack-quantity.js",
     "test:moa-audit": "cross-env NODE_ENV=test node scripts/verify-machine-order-assignment-audit.mjs",
     "test:moa-audit-jest": "cross-env NODE_ENV=test NODE_OPTIONS=--experimental-vm-modules jest tests/integration/machineOrderAssignmentAudit.test.js -i --colors --verbose",
     "test:activity-logs": "cross-env NODE_ENV=development node scripts/test-user-activity-logs.js",
