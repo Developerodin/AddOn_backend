@@ -10,16 +10,26 @@ import mongoose from 'mongoose';
 
 async function main() {
   const redacted = await connectMongooseForScript(config);
-  console.log('Connected:', redacted);
+  const db = mongoose.connection.db;
+  const users = db.collection('users');
 
-  const result = await mongoose.connection.db.collection('users').updateMany(
+  console.log('Connected:', redacted);
+  console.log('Database:', db.databaseName);
+
+  const beforeOn = await users.countDocuments({ 'navigation.Help & Support': true });
+  const total = await users.countDocuments({});
+  console.log(`Users with Help & Support on: ${beforeOn} of ${total}`);
+
+  const result = await users.updateMany(
     {},
     { $set: { 'navigation.Help & Support': false } }
   );
 
+  const afterOn = await users.countDocuments({ 'navigation.Help & Support': true });
   console.log(
-    `Updated ${result.modifiedCount ?? result.nModified ?? 0} user(s); Help & Support is now off unless re-enabled per user.`
+    `Matched ${result.matchedCount ?? result.n ?? 0}, updated ${result.modifiedCount ?? result.nModified ?? 0}.`
   );
+  console.log(`Users with Help & Support still on: ${afterOn}`);
 
   await mongoose.disconnect();
 }
