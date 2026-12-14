@@ -3,41 +3,90 @@ import ApiError from '../../utils/ApiError.js';
 import ScanSession, { ScanSessionStatus, ScanItemStatus, ScanItemKind } from '../../models/whms/scanSession.model.js';
 import PickList from '../../models/whms/pickList.model.js';
 import StyleCode from '../../models/styleCode.model.js';
+import StyleCodePairs from '../../models/styleCodePairs.model.js';
 import WarehouseOrder, { WarehouseOrderFlowStatus } from '../../models/whms/warehouseOrder.model.js';
 import { transitionOrder } from './orderFlow.service.js';
+import {
+  findScanTargets,
+  isMultiPairScanRow,
+  multipairGroupKey,
+} from './scanBarcodeTargets.js';
 
 /**
- * Fill missing scan-item EAN codes from the style-code catalogue (and persist when possible).
- * Covers older pick rows / bulk imports that stored empty eanCode.
+ * Load pair EAN codes keyed by pairStyleCode.
+ * @param {string[]} pairStyleCodes
+ * @returns {Promise<Map<string, string>>}
+ */
+async function loadPairEanByStyleCode(pairStyleCodes) {
+  const codes = [...new Set((pairStyleCodes || []).map((c) => String(c || '').trim()).filter(Boolean))];
+  if (!codes.length) return new Map();
+  const docs = await StyleCodePairs.find({ pairStyleCode: { $in: codes } })
+    .select('pairStyleCode eanCode')
+    .lean();
+  return new Map(
+    docs.map((doc) => [String(doc.pairStyleCode || '').trim(), String(doc.eanCode || '').trim()]),
+  );
+}
+
+/**
+ * Fill missing child EANs and multipair pack EANs from catalogue (persist when possible).
  * @param {import('mongoose').Document|object} session
  * @returns {Promise<object>} serialized session
  */
 const enrichSessionEanCodes = async (session) => {
   const items = session.items || [];
-  const missingCodes = [
+  const missingChildCodes = [
     ...new Set(
       items
         .filter((i) => !String(i.eanCode || '').trim() && String(i.styleCode || '').trim())
-        .map((i) => String(i.styleCode).trim())
+        .map((i) => String(i.styleCode).trim()),
     ),
   ];
-  if (!missingCodes.length) return serializeSession(session);
+  const pairCodesNeedingEan = [
+    ...new Set(
+      items
+        .filter(
+          (i) =>
+            isMultiPairScanRow(i) &&
+            !String(i.pairEanCode || '').trim() &&
+            String(i.pairStyleCode || i.skuCode || '').trim(),
+        )
+        .map((i) => String(i.pairStyleCode || i.skuCode).trim()),
+    ),
+  ];
 
-  const styleDocs = await StyleCode.find({ styleCode: { $in: missingCodes } })
-    .select('styleCode eanCode')
-    .lean();
+  if (!missingChildCodes.length && !pairCodesNeedingEan.length) {
+    return serializeSession(session);
+  }
+
+  const [styleDocs, pairEanByCode] = await Promise.all([
+    missingChildCodes.length
+      ? StyleCode.find({ styleCode: { $in: missingChildCodes } }).select('styleCode eanCode').lean()
+      : Promise.resolve([]),
+    loadPairEanByStyleCode(pairCodesNeedingEan),
+  ]);
   const eanByCode = new Map(
-    styleDocs.map((d) => [String(d.styleCode).trim(), String(d.eanCode || '').trim()])
+    styleDocs.map((d) => [String(d.styleCode).trim(), String(d.eanCode || '').trim()]),
   );
 
   let changed = false;
   for (const item of items) {
-    if (String(item.eanCode || '').trim()) continue;
-    const code = String(item.styleCode || '').trim();
-    const ean = eanByCode.get(code) || '';
-    if (!ean) continue;
-    item.eanCode = ean;
-    changed = true;
+    if (!String(item.eanCode || '').trim()) {
+      const code = String(item.styleCode || '').trim();
+      const ean = eanByCode.get(code) || '';
+      if (ean) {
+        item.eanCode = ean;
+        changed = true;
+      }
+    }
+    if (isMultiPairScanRow(item) && !String(item.pairEanCode || '').trim()) {
+      const pairKey = multipairGroupKey(item);
+      const pairEan = pairEanByCode.get(pairKey) || '';
+      if (pairEan) {
+        item.pairEanCode = pairEan;
+        changed = true;
+      }
+    }
   }
 
   if (changed && typeof session.save === 'function') {
@@ -101,16 +150,28 @@ export const createSession = async (orderId, user) => {
     ...new Set(
       pickRows
         .filter((row) => !String(row.eanCode || '').trim() && String(row.styleCode || '').trim())
-        .map((row) => String(row.styleCode).trim())
+        .map((row) => String(row.styleCode).trim()),
     ),
   ];
-  const styleDocs = styleCodesNeedingEan.length
-    ? await StyleCode.find({ styleCode: { $in: styleCodesNeedingEan } })
-        .select('styleCode eanCode')
-        .lean()
-    : [];
+  const multipairSkus = [
+    ...new Set(
+      pickRows
+        .filter((row) => {
+          const sku = String(row.skuCode || '').trim();
+          const style = String(row.styleCode || '').trim();
+          return Boolean(sku && style && sku !== style);
+        })
+        .map((row) => String(row.skuCode).trim()),
+    ),
+  ];
+  const [styleDocs, pairEanByCode] = await Promise.all([
+    styleCodesNeedingEan.length
+      ? StyleCode.find({ styleCode: { $in: styleCodesNeedingEan } }).select('styleCode eanCode').lean()
+      : Promise.resolve([]),
+    loadPairEanByStyleCode(multipairSkus),
+  ]);
   const eanByStyleCode = new Map(
-    styleDocs.map((d) => [String(d.styleCode).trim(), String(d.eanCode || '').trim()])
+    styleDocs.map((d) => [String(d.styleCode).trim(), String(d.eanCode || '').trim()]),
   );
 
   const batchId = order.activeBatchId || pickRows[0]?.batchId || null;
@@ -134,6 +195,7 @@ export const createSession = async (orderId, user) => {
         shade: row.shade || '',
         itemKind: isMultiPair ? ScanItemKind.MULTI_PAIR : ScanItemKind.SINGLE_PAIR,
         pairStyleCode: isMultiPair ? skuCode : '',
+        pairEanCode: isMultiPair ? pairEanByCode.get(skuCode) || '' : '',
         expectedQty: Number(row.pickupQuantity || 0),
         scannedQty: 0,
         status: ScanItemStatus.PENDING,
@@ -160,8 +222,8 @@ const getOpenSession = async (sessionId) => {
 };
 
 /**
- * Register a barcode scan. The barcode is matched against eanCode, styleCode,
- * and falls back to skuCode.
+ * Register a barcode scan.
+ * Single-pair → one row. Multipair pack EAN / pair style → all children in that pair (+qty each).
  */
 export const scanBarcode = async (sessionId, { barcode, qty = 1 }) => {
   const session = await getOpenSession(sessionId);
@@ -169,20 +231,36 @@ export const scanBarcode = async (sessionId, { barcode, qty = 1 }) => {
   const code = String(barcode || '').trim();
   if (!code) throw new ApiError(httpStatus.BAD_REQUEST, 'barcode is required');
 
-  const item =
-    session.items.find((i) => i.eanCode === code) ||
-    session.items.find((i) => i.styleCode === code) ||
-    session.items.find((i) => i.skuCode === code);
-  if (!item) {
+  const addQty = Math.max(1, Number(qty || 1));
+  const pairDoc = await StyleCodePairs.findOne({
+    $or: [{ eanCode: code }, { pairStyleCode: code }],
+  })
+    .select('pairStyleCode eanCode')
+    .lean();
+
+  const targets = findScanTargets(session.items, code, {
+    pairStyleCodeFromCatalog: pairDoc ? String(pairDoc.pairStyleCode || '').trim() : '',
+  });
+  if (!targets.length) {
     throw new ApiError(httpStatus.BAD_REQUEST, `Barcode "${code}" does not belong to this order`);
   }
 
-  item.scannedQty = Number(item.scannedQty || 0) + Number(qty || 1);
-  item.status = itemStatusFor(item.scannedQty, item.expectedQty);
+  for (const item of targets) {
+    item.scannedQty = Number(item.scannedQty || 0) + addQty;
+    item.status = itemStatusFor(item.scannedQty, item.expectedQty);
+  }
   await session.save();
 
+  const scannedItems = targets.map((item) => (item.toJSON ? item.toJSON() : item));
+  const pairKey =
+    targets.length > 1 || isMultiPairScanRow(targets[0])
+      ? multipairGroupKey(targets[0])
+      : '';
+
   return {
-    scannedItem: item.toJSON ? item.toJSON() : item,
+    scannedItem: scannedItems[0],
+    scannedItems,
+    pairStyleCode: pairKey || undefined,
     session: serializeSession(session),
   };
 };

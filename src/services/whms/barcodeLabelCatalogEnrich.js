@@ -142,7 +142,9 @@ export async function buildBarcodeCatalogByStyleCode(items) {
       ? StyleCode.find({ $or: styleQuery }).select('styleCode eanCode mrp brand pack').lean()
       : [],
     pairKeys.length
-      ? StyleCodePairs.find({ pairStyleCode: { $in: pairKeys } }).select('pairStyleCode pack').lean()
+      ? StyleCodePairs.find({ pairStyleCode: { $in: pairKeys } })
+          .select('pairStyleCode pack eanCode mrp')
+          .lean()
       : [],
     buildProductAttributeValueLookup(),
     ProductAttribute.find({}).select('name').lean(),
@@ -207,29 +209,41 @@ export async function buildBarcodeCatalogByStyleCode(items) {
 
   for (const item of list) {
     const code = String(item.styleCode || '').trim();
-    if (!code || result.has(code)) continue;
+    const sku = String(item.skuCode || '').trim();
+    if (!code) continue;
 
     const styleDoc =
       (item.styleCodeId && styleById.get(String(item.styleCodeId))) ||
       styleByCode.get(code.toLowerCase());
     const productMeta =
       (styleDoc && productByStyleId.get(String(styleDoc._id))) || undefined;
-    const pairDoc = pairBySku.get(code);
+    // Multipair rows store pairStyleCode on skuCode — never look up the pair by child style alone.
+    const pairDoc = (sku && pairBySku.get(sku)) || pairBySku.get(code) || null;
+    const isMultiPair = Boolean(sku && code && sku !== code && pairDoc);
     const pairCount = pairDoc ? normalizePairCount(pairDoc.pack) : 1;
-    const pack = String(productMeta?.pack || '').trim();
+    const productPack = String(productMeta?.pack || '').trim();
+    const pack = isMultiPair ? String(pairDoc.pack ?? '') : productPack;
+    const eanCode = isMultiPair
+      ? String(pairDoc.eanCode || styleDoc?.eanCode || '').trim()
+      : String(styleDoc?.eanCode || '').trim();
+    const mrp = isMultiPair ? Number(pairDoc.mrp || styleDoc?.mrp || 0) : Number(styleDoc?.mrp || 0);
 
-    result.set(code, {
-      eanCode: String(styleDoc?.eanCode || '').trim(),
-      mrp: Number(styleDoc?.mrp || 0),
+    const entry = {
+      eanCode,
+      mrp,
       brand: String(styleDoc?.brand || '').trim(),
       pack,
       colour: productMeta?.colour || '',
       productName: productMeta?.productName || '',
       productType: productMeta?.productType || '',
       pairCount,
-      netQuantity: formatPackToNetQuantity(pack, pairCount),
+      netQuantity: formatPackToNetQuantity(isMultiPair ? pairDoc.pack : productPack, pairCount),
       footLength: String(productMeta?.footLength || '').trim(),
-    });
+    };
+
+    if (!result.has(code)) result.set(code, entry);
+    // Pair-level labels look up by skuCode / pairStyleCode.
+    if (isMultiPair && sku && !result.has(sku)) result.set(sku, entry);
   }
 
   return result;

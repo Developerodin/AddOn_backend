@@ -16,6 +16,7 @@ import {
 import { transitionOrder } from './orderFlow.service.js';
 import { runWithOptionalMongoTransaction } from '../../utils/mongoDeployment.js';
 import { buildBarcodeCatalogByStyleCode } from './barcodeLabelCatalogEnrich.js';
+import { buildBarcodeLabelsFromBatchItems } from './barcodeLabelPayload.js';
 
 const escapeRegex = (value) => String(value).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
@@ -537,44 +538,12 @@ export const buildBarcodePayload = async (batchId, { styleCode, extraQty = 0 } =
   const batch = await PickListBatch.findById(batchId);
   if (!batch) throw new ApiError(httpStatus.NOT_FOUND, 'Pick-list batch not found');
 
-  let items = (batch.items || []).map((item) => toPlainBatchItem(item));
-  if (styleCode && String(styleCode).trim()) {
-    const code = String(styleCode).trim();
-    items = items.filter((i) => String(i.styleCode || '').trim() === code);
-  }
-
-  items = await resolveEanCodesForBatchItems(items);
+  // Keep full batch lines so multipair siblings can collapse into one pair label.
+  const items = await resolveEanCodesForBatchItems(
+    (batch.items || []).map((item) => toPlainBatchItem(item)),
+  );
   const catalogByStyle = await buildBarcodeCatalogByStyleCode(items);
-
-  const extra = Math.max(0, Number(extraQty || 0));
-  const labels = [];
-  for (const item of items) {
-    const baseQty = Number(item.pickedQty || 0);
-    const qty = baseQty + (styleCode ? extra : 0);
-    if (qty <= 0) continue;
-    const catalog = catalogByStyle.get(String(item.styleCode || '').trim()) || {};
-    const pairCount = Number(catalog.pairCount || 1);
-    const eanCode = String(catalog.eanCode || item.eanCode || '').trim();
-    const barcodeValue = eanCode || item.styleCode;
-    labels.push({
-      styleCode: item.styleCode,
-      skuCode: item.skuCode,
-      eanCode,
-      size: item.size || '',
-      shade: item.shade || catalog.colour || '',
-      colour: catalog.colour || item.shade || '',
-      barcode: barcodeValue,
-      quantity: qty,
-      mrp: Number(catalog.mrp || 0),
-      productName: catalog.productName || '',
-      productType: catalog.productType || '',
-      pairCount,
-      netQuantity: catalog.netQuantity || '',
-      footLength: catalog.footLength || '',
-      pack: catalog.pack || '',
-      brand: catalog.brand || '',
-    });
-  }
+  const labels = buildBarcodeLabelsFromBatchItems(items, catalogByStyle, { styleCode, extraQty });
 
   if (!labels.length) {
     const hint = styleCode

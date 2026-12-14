@@ -34,6 +34,8 @@ const scanItemSchema = mongoose.Schema(
     },
     /** Pair style code for multi-pair child rows (skuCode on pick list). */
     pairStyleCode: { type: String, trim: true, default: '' },
+    /** Multipair pack EAN from StyleCodePairs (scan this to fill all children). */
+    pairEanCode: { type: String, trim: true, default: '' },
     /** Quantity expected = picked quantity confirmed by the Barcode Team. */
     expectedQty: { type: Number, required: true, min: 0 },
     scannedQty: { type: Number, default: 0, min: 0 },
