@@ -32,6 +32,12 @@ import logger from '../../config/logger.js';
 import { captureArticleFloorTransfer, isApplyPilotEnabled } from '../sync/syncPilotCapture.js';
 import { captureArticleFloorReceive, captureFloorMove, safeCapture } from '../sync/syncOwnershipCapture.js';
 import { invalidateProductionData } from './productionCache.helper.js';
+import {
+  captureFinalCheckingRollback,
+  getFinalCheckingTransferable,
+  restoreFinalCheckingRollback,
+  sumTransferItems,
+} from '../../utils/qcFloorRemaining.util.js';
 
 /** Floors that support brand/style breakdown via transferItems / transferredData (same shape as Branding → Final Checking). */
 const FLOORS_WITH_STYLE_TRANSFER_ITEMS = ['Branding', 'Final Checking', 'Dispatch', 'Re-Boarding'];
@@ -216,9 +222,37 @@ export const updateArticleProgress = async (floor, orderId, articleId, updateDat
   if (FLOORS_WITH_STYLE_TRANSFER_ITEMS.includes(normalizedFloor)
       && updateData.completedQuantity === undefined
       && Array.isArray(updateData.transferItems) && updateData.transferItems.length > 0) {
-    const sum = updateData.transferItems.reduce((s, i) => s + (i.transferred || 0), 0);
-    if (sum > 0 && (currentCompleted === 0 || (transferable < sum && remaining >= sum))) {
+    const sum = sumTransferItems(updateData.transferItems);
+    if (normalizedFloor === 'Final Checking') {
+      // Transfer is gated by QC remaining. Do not add completedQuantity once work is
+      // already booked — A101 completed 2218 + 4 would exceed received 2220.
+      if (sum > 0 && currentCompleted === 0) {
+        updateData.completedQuantity = received > 0 ? Math.min(sum, received) : sum;
+      }
+    } else if (sum > 0 && (currentCompleted === 0 || (transferable < sum && remaining >= sum))) {
       updateData.completedQuantity = sum;
+    }
+  }
+
+  // Reject Final Checking over-transfer before M1/completed are persisted.
+  if (normalizedFloor === 'Final Checking' && Array.isArray(updateData.transferItems) && updateData.transferItems.length > 0) {
+    const transferSum = sumTransferItems(updateData.transferItems);
+    if (transferSum > 0) {
+      const qcTransferable = getFinalCheckingTransferable(floorDataForCheck, {
+        m2: updateData.m2Quantity,
+        m3: updateData.m3Quantity,
+        m4: updateData.m4Quantity,
+      });
+      if (transferSum > qcTransferable) {
+        const hint =
+          received === 0
+            ? ' Final Checking has no received work yet. Accept containers from Branding first (scan container barcode to receive).'
+            : '';
+        throw new ApiError(
+          httpStatus.BAD_REQUEST,
+          `transferItems total (${transferSum}) exceeds transferable (${qcTransferable}) on Final Checking.${hint}`
+        );
+      }
     }
   }
 
@@ -265,6 +299,10 @@ export const updateArticleProgress = async (floor, orderId, articleId, updateDat
 
   const previousProgress = article.progress;
   const previousQuantity = floorData?.completed || 0;
+  const finalCheckingRollback =
+    normalizedFloor === 'Final Checking' && floorData
+      ? captureFinalCheckingRollback(floorData, article)
+      : null;
 
   // Update article data
   if (updateData.machineId !== undefined) {
@@ -611,43 +649,58 @@ export const updateArticleProgress = async (floor, orderId, articleId, updateDat
   // FIXED: Handle transfers based on which floor was updated
   // For Branding/Final Checking with transferItems: use transferItems sum as quantity (supports partial transfer)
   // Otherwise: auto-transfer all (completed - transferred)
+  // Final Checking with transferItems uses QC remaining so leftover qty can move when completed lags received.
   const alreadyTransferred = floorData?.transferred || 0;
   const totalCompleted = floorData?.completed || 0;
-  const maxTransferable = totalCompleted - alreadyTransferred;
-
   const hasTransferItems = Array.isArray(updateData?.transferItems) && updateData.transferItems.length > 0;
   const isTransferFloor = FLOORS_WITH_STYLE_TRANSFER_ITEMS.includes(normalizedFloor);
+  const maxTransferable =
+    normalizedFloor === 'Final Checking' && hasTransferItems
+      ? getFinalCheckingTransferable(floorData)
+      : totalCompleted - alreadyTransferred;
   const isKnittingM4OnlyUpdate =
     normalizedFloor === 'Knitting' &&
     updateData.m4Quantity !== undefined &&
     updateData.completedQuantity === undefined;
 
   let transferQuantity = maxTransferable;
-  if (hasTransferItems && isTransferFloor) {
-    transferQuantity = updateData.transferItems.reduce((s, i) => s + (i.transferred || 0), 0);
-    if (transferQuantity <= 0) {
-      transferQuantity = maxTransferable;
-    } else if (transferQuantity > maxTransferable) {
-      const received = floorData?.received || 0;
-      let hint = '';
-      if (normalizedFloor === 'Final Checking' && received === 0) {
-        hint = ' Final Checking has no received work yet. Accept containers from Branding first (scan container barcode to receive).';
-      } else if (normalizedFloor === 'Dispatch' && received === 0) {
-        const prevFloor = (await resolvePreviousFloorNameForReceive(article, normalizedFloor)) || 'Final Checking';
-        hint = ` Dispatch has no received work yet; transfer from ${prevFloor} first.`;
+  try {
+    if (hasTransferItems && isTransferFloor) {
+      transferQuantity = sumTransferItems(updateData.transferItems);
+      if (transferQuantity <= 0) {
+        transferQuantity = maxTransferable;
+      } else if (transferQuantity > maxTransferable) {
+        const receivedNow = floorData?.received || 0;
+        let hint = '';
+        if (normalizedFloor === 'Final Checking' && receivedNow === 0) {
+          hint = ' Final Checking has no received work yet. Accept containers from Branding first (scan container barcode to receive).';
+        } else if (normalizedFloor === 'Dispatch' && receivedNow === 0) {
+          const prevFloor = (await resolvePreviousFloorNameForReceive(article, normalizedFloor)) || 'Final Checking';
+          hint = ` Dispatch has no received work yet; transfer from ${prevFloor} first.`;
+        }
+        throw new ApiError(httpStatus.BAD_REQUEST, `transferItems total (${transferQuantity}) exceeds transferable (${maxTransferable}) on ${normalizedFloor}.${hint}`);
       }
-      throw new ApiError(httpStatus.BAD_REQUEST, `transferItems total (${transferQuantity}) exceeds transferable (${maxTransferable}) on ${normalizedFloor}.${hint}`);
     }
-  }
 
-  if (floorData && transferQuantity > 0 && !isKnittingM4OnlyUpdate) {
-    if (isTransferFloor) {
-      console.log(`Transferring ${transferQuantity} units from ${normalizedFloor} to next floor${hasTransferItems ? ' (brand-wise)' : ''}`);
-      await transferCompletedWorkToNextFloor(article, updateData, user, normalizedFloor, transferQuantity);
-    } else if (totalCompleted > alreadyTransferred) {
-      console.log(`Auto-transferring ${maxTransferable} units from ${normalizedFloor} to next floor`);
-      await transferCompletedWorkToNextFloor(article, updateData, user, normalizedFloor);
+    if (floorData && transferQuantity > 0 && !isKnittingM4OnlyUpdate) {
+      if (isTransferFloor) {
+        console.log(`Transferring ${transferQuantity} units from ${normalizedFloor} to next floor${hasTransferItems ? ' (brand-wise)' : ''}`);
+        await transferCompletedWorkToNextFloor(article, updateData, user, normalizedFloor, transferQuantity);
+      } else if (totalCompleted > alreadyTransferred) {
+        console.log(`Auto-transferring ${maxTransferable} units from ${normalizedFloor} to next floor`);
+        await transferCompletedWorkToNextFloor(article, updateData, user, normalizedFloor);
+      }
     }
+  } catch (transferErr) {
+    if (finalCheckingRollback) {
+      restoreFinalCheckingRollback(article, floorKey, finalCheckingRollback);
+      try {
+        await article.save();
+      } catch (rollbackErr) {
+        console.error('Final Checking rollback failed after transfer error:', rollbackErr);
+      }
+    }
+    throw transferErr;
   }
 
   // M1 transfer for Checking floors (exclude Branding/Final Checking when we already did transfer above)
@@ -839,7 +892,9 @@ export const transferArticle = async (floor, orderId, articleId, transferData, u
   const floorKey = article.getFloorKey(normalizedFloor);
   const floorData = article.floorQuantities[floorKey];
   
-  if (!floorData || floorData.completed <= 0) {
+  const finalCheckingTransferable =
+    normalizedFloor === 'Final Checking' ? getFinalCheckingTransferable(floorData) : 0;
+  if (!floorData || (floorData.completed <= 0 && finalCheckingTransferable <= 0)) {
     throw new ApiError(httpStatus.BAD_REQUEST, `No completed work on ${normalizedFloor} floor to transfer`);
   }
 
@@ -872,7 +927,10 @@ export const transferArticle = async (floor, orderId, articleId, transferData, u
     throw new ApiError(httpStatus.BAD_REQUEST, 'No next floor available');
   }
 
-  const maxTransferable = floorData.completed - (floorData.transferred || 0);
+  const maxTransferable =
+    normalizedFloor === 'Final Checking'
+      ? getFinalCheckingTransferable(floorData)
+      : floorData.completed - (floorData.transferred || 0);
   let transferQuantity;
   const transferItems = transferData.transferItems;
 
