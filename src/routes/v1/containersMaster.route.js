@@ -24,6 +24,18 @@ router
   .post(auth(), validate(containersMasterValidation.resetAllActive), containersMasterController.resetAllActive);
 
 router
+  .route('/movements')
+  .get(auth(), validate(containersMasterValidation.getContainerMovements), containersMasterController.getContainerMovements);
+
+router
+  .route('/movements/recover')
+  .get(
+    auth(),
+    validate(containersMasterValidation.recoverArticleContainerHistory),
+    containersMasterController.recoverArticleContainerHistory
+  );
+
+router
   .route('/barcode/:barcode/clear-active')
   .patch(auth(), validate(containersMasterValidation.clearActiveByBarcode), containersMasterController.clearActiveByBarcode);
 

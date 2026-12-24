@@ -38,6 +38,11 @@ import {
   restoreFinalCheckingRollback,
   sumTransferItems,
 } from '../../utils/qcFloorRemaining.util.js';
+import {
+  creditContainerAcceptQty,
+  maxReceivableFromPrev,
+  receiveEventAlreadyApplied,
+} from '../../utils/containerAcceptCredit.util.js';
 
 /** Floors that support brand/style breakdown via transferItems / transferredData (same shape as Branding → Final Checking). */
 const FLOORS_WITH_STYLE_TRANSFER_ITEMS = ['Branding', 'Final Checking', 'Dispatch', 'Re-Boarding'];
@@ -1844,15 +1849,15 @@ const RECEIVE_FLOOR_ALIASES = {
 
 /**
  * How much of a container line is still receivable.
- * Qty already stored on this floor with the same container id is treated as already accepted
- * (a previous accept saved the article, then failed before clearing the container).
+ * Containers are reused, so historical receivedData for the same container id is not subtracted.
+ * Retry safety is dest received vs previous-floor transferred.
  * @param {string} articleId
  * @param {string} floor
  * @param {number} quantity
- * @param {import('mongoose').Types.ObjectId|string|null} containerId
- * @returns {Promise<{ articleNumber: string, quantityToApply: number, maxReceivable: number, prevFloorKey: string|null }>}
+ * @param {import('mongoose').Types.ObjectId|string|null} [_containerId] kept for call-site compatibility
+ * @returns {Promise<{ articleNumber: string, quantityToApply: number, maxReceivable: number, destReceived: number, prevFloorKey: string|null }>}
  */
-export const planContainerAcceptLine = async (articleId, floor, quantity, containerId) => {
+export const planContainerAcceptLine = async (articleId, floor, quantity, _containerId) => {
   const article = await Article.findById(articleId);
   if (!article) {
     throw new ApiError(httpStatus.NOT_FOUND, 'Article not found');
@@ -1863,21 +1868,23 @@ export const planContainerAcceptLine = async (articleId, floor, quantity, contai
     throw new ApiError(httpStatus.BAD_REQUEST, `Invalid floor: "${floor}"`);
   }
   const floorData = article.floorQuantities[floorKey];
-  const cid = containerId != null ? String(containerId) : '';
-  const alreadyBooked = (floorData.receivedData || []).reduce((sum, row) => {
-    if (!cid || String(row?.receivedInContainerId || '') !== cid) return sum;
-    return sum + (Number(row.transferred) || 0);
-  }, 0);
-  const quantityToApply = Math.max(0, Number(quantity) - alreadyBooked);
+  const destReceived = Number(floorData.received) || 0;
   const prevFloorKey = await resolveStyleSourceFloorKeyForReceive(article, normalizedFloor);
   const prevFloorData = prevFloorKey && article.floorQuantities?.[prevFloorKey];
   const maxReceivable = prevFloorData
-    ? Math.max(0, (Number(prevFloorData.transferred) || 0) - (Number(floorData.received) || 0))
-    : quantityToApply;
+    ? maxReceivableFromPrev(prevFloorData.transferred, destReceived)
+    : Math.max(0, Number(quantity) || 0);
+  const quantityToApply = creditContainerAcceptQty({
+    bagQty: quantity,
+    destReceived,
+    prevTransferred: prevFloorData?.transferred,
+    hasPrevFloor: Boolean(prevFloorData),
+  });
   return {
     articleNumber: article.articleNumber || String(articleId),
     quantityToApply,
     maxReceivable,
+    destReceived,
     prevFloorKey,
   };
 };
@@ -1919,16 +1926,15 @@ export const updateArticleFloorReceivedData = async (articleId, payload) => {
   }
 
   const containerId = payload.receivedData?.receivedInContainerId || null;
-  if (typeof quantity === 'number' && quantity > 0 && containerId) {
-    const alreadyBooked = (floorData.receivedData || []).reduce((sum, row) => {
-      if (String(row?.receivedInContainerId || '') !== String(containerId)) return sum;
-      return sum + (Number(row.transferred) || 0);
-    }, 0);
-    const remainingToCredit = Math.max(0, quantity - alreadyBooked);
-    if (remainingToCredit <= 1e-9) {
-      return article;
-    }
-    quantity = remainingToCredit;
+  if (
+    typeof quantity === 'number' &&
+    quantity > 0 &&
+    receiveEventAlreadyApplied(floorData.receivedData, {
+      containerId,
+      receivedTimestamp: payload.receivedData?.receivedTimestamp,
+    })
+  ) {
+    return article;
   }
 
   // Auto-populate receivedTransferItems from previous floor's transferredData (e.g. FC→Dispatch, Dispatch→Warehouse)
@@ -1990,8 +1996,12 @@ export const updateArticleFloorReceivedData = async (articleId, payload) => {
     const prevFloorKey = await resolveStyleSourceFloorKeyForReceive(article, normalizedFloor);
     const prevFloorData = prevFloorKey && article.floorQuantities?.[prevFloorKey];
     if (prevFloorData) {
-      const maxReceivable = Math.max(0, (prevFloorData.transferred || 0) - (floorData.received || 0));
+      const maxReceivable = maxReceivableFromPrev(prevFloorData.transferred, floorData.received);
       if (quantity > maxReceivable) {
+        // Retry / sync after dest already caught up: do not throw and do not credit again.
+        if (maxReceivable <= 1e-9 && (Number(floorData.received) || 0) > 0) {
+          return article;
+        }
         throw new ApiError(
           httpStatus.BAD_REQUEST,
           `Accept quantity (${quantity}) exceeds receivable from ${prevFloorKey} (${maxReceivable}). Transfer from the previous floor first.`

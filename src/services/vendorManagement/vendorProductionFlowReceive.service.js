@@ -13,6 +13,7 @@ import {
   vendorStyleKey,
 } from '../../utils/vendorStyleQuantity.util.js';
 import { promoteVendorDispatchToInwardReceive } from '../whms/inwardReceiveFromVendorDispatch.helper.js';
+import { recordContainerStageDiff } from '../production/containerMovement.service.js';
 import {
   aggregateVendorDispatchFloorReceivedByStyleKey,
   consumeActiveVendorStnAllocations,
@@ -709,9 +710,21 @@ export const stageVendorTransferOnExistingContainer = async ({
   }
 
   if (!doc.activeItems) doc.activeItems = [];
+  const beforeItems = (doc.activeItems || []).map((row) => ({
+    article: row.article,
+    vendorProductionFlow: row.vendorProductionFlow,
+    quantity: row.quantity,
+  }));
   doc.activeItems.push(item);
   doc.activeFloor = activeFloor;
   await doc.save(session ? { session } : undefined);
+  await recordContainerStageDiff({
+    container: doc,
+    beforeItems,
+    afterItems: doc.activeItems || [],
+    floor: doc.activeFloor,
+    remarks: 'vendor stage',
+  });
   return doc;
 };
 

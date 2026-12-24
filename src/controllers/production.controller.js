@@ -172,6 +172,16 @@ export const revertFloorTransfer = catchAsync(async (req, res) => {
   res.send(article);
 });
 
+/**
+ * Update floor articles and stage the outbound container in one request.
+ * Restores article qty and bag contents if staging fails.
+ */
+export const transferAndStage = catchAsync(async (req, res) => {
+  const { floor, orderId } = req.params;
+  const result = await productionService.transferAndStage(floor, orderId, req.body, req.user);
+  res.send(result);
+});
+
 // ==================== REPORTS AND ANALYTICS ====================
 
 export const getProductionDashboard = catchAsync(async (req, res) => {

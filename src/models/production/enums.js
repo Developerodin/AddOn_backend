@@ -167,6 +167,7 @@ const LogAction = {
   TRANSFERRED_TO_FINAL_CHECKING: 'Transferred to Final Checking',
   TRANSFERRED_TO_WAREHOUSE: 'Transferred to Warehouse',
   TRANSFERRED_TO_DISPATCH: 'Transferred to Dispatch',
+  TRANSFER_REVERTED: 'Transfer Reverted',
   
   // Quality Control
   QUALITY_CHECK_STARTED: 'Quality Check Started',

@@ -230,6 +230,103 @@ const updateArticleProgress = {
   }),
 };
 
+const transferAndStage = {
+  params: Joi.object().keys({
+    floor: Joi.string()
+      .valid(
+        'Knitting',
+        'Linking',
+        'Checking',
+        'Washing',
+        'Boarding',
+        'Silicon',
+        'Secondary Checking',
+        'SecondaryChecking',
+        'Branding',
+        'Re-Boarding',
+        'Final Checking',
+        'FinalChecking',
+        'Dispatch'
+      )
+      .required(),
+    orderId: Joi.string().custom(objectId).required(),
+  }),
+  body: Joi.object().keys({
+    restageOnly: Joi.boolean().optional(),
+    articles: Joi.array()
+      .items(
+        Joi.object().keys({
+          articleId: Joi.string().custom(objectId).required(),
+          completedQuantity: Joi.number().min(0).optional(),
+          remarks: Joi.string().optional().allow(''),
+          m1Quantity: Joi.number().min(0).optional(),
+          m2Quantity: Joi.number().min(0).optional(),
+          m3Quantity: Joi.number().min(0).optional(),
+          m4Quantity: Joi.number().min(0).optional(),
+          inspectedQuantity: Joi.number().min(0).optional(),
+          qualityInspection: Joi.boolean().optional(),
+          weight: Joi.number().min(0).optional(),
+          repairStatus: Joi.string().valid('Not Required', 'In Review', 'Repaired', 'Rejected').optional(),
+          repairRemarks: Joi.string().optional().allow(''),
+          brandingType: Joi.string().valid('Heat Transfer', 'Embroidery').optional(),
+          userId: Joi.string().custom(objectId).optional(),
+          floorSupervisorId: Joi.string().custom(objectId).optional(),
+          machineId: Joi.string().custom(objectId).optional(),
+          shiftId: Joi.string().optional(),
+          transferItems: Joi.array()
+            .items(
+              Joi.object().keys({
+                transferred: Joi.number().min(0.5).required(),
+                styleCode: Joi.string().trim().allow('').optional(),
+                brand: Joi.string().trim().allow('').optional(),
+              })
+            )
+            .optional(),
+          transferredData: Joi.array()
+            .items(
+              Joi.object().keys({
+                transferred: Joi.number().min(0.5).required(),
+                styleCode: Joi.string().trim().allow('').optional(),
+                brand: Joi.string().trim().allow('').optional(),
+              })
+            )
+            .optional(),
+        })
+      )
+      .optional(),
+    container: Joi.object()
+      .keys({
+        barcode: Joi.string().trim().required(),
+        activeFloor: Joi.string().trim().required(),
+        skipPatch: Joi.boolean().optional(),
+        addItem: Joi.object()
+          .keys({
+            article: Joi.string().custom(objectId).required(),
+            quantity: Joi.number().min(0.0001).required(),
+          })
+          .optional(),
+        activeItems: Joi.array()
+          .items(
+            Joi.object().keys({
+              article: Joi.string().custom(objectId).required(),
+              quantity: Joi.number().min(0.0001).required(),
+              transferItems: Joi.array()
+                .items(
+                  Joi.object().keys({
+                    transferred: Joi.number().min(0).required(),
+                    styleCode: Joi.string().trim().allow('').optional(),
+                    brand: Joi.string().trim().allow('').optional(),
+                  })
+                )
+                .optional(),
+            })
+          )
+          .optional(),
+      })
+      .required(),
+  }),
+};
+
 const revertFloorTransfer = {
   params: Joi.object().keys({
     articleId: Joi.string().custom(objectId).required(),
@@ -914,6 +1011,7 @@ export default {
   getDispatchTransferNoteReport,
   getDispatchTransferNote,
   updateArticleProgress,
+  transferAndStage,
   revertFloorTransfer,
   transferArticle,
   getFloorStatistics,

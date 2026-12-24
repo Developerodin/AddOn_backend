@@ -11,6 +11,7 @@ import MachineOrderAssignment from './machineOrderAssignment.model.js';
 import MachineOrderAssignmentLog from './machineOrderAssignmentLog.model.js';
 import TeamMaster from './teamMaster.model.js';
 import ContainersMaster from './containersMaster.model.js';
+import ContainerMovement from './containerMovement.model.js';
 import DispatchStockTransferNote from './dispatchStockTransferNote.model.js';
 import M4Log from './m4Log.model.js';
 import M3Log from './m3Log.model.js';
@@ -44,6 +45,7 @@ export {
   MachineOrderAssignmentLog,
   TeamMaster,
   ContainersMaster,
+  ContainerMovement,
   DispatchStockTransferNote,
   M4Log,
   M3Log,

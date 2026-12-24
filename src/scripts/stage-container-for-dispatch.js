@@ -27,6 +27,7 @@ import config from '../config/config.js';
 import ContainersMaster from '../models/production/containersMaster.model.js';
 import Article from '../models/production/article.model.js';
 import ProductionOrder from '../models/production/productionOrder.model.js';
+import { recordContainerStageDiff } from '../services/production/containerMovement.service.js';
 
 const WRITE = process.argv.includes('--write');
 
@@ -111,10 +112,21 @@ async function main() {
   console.log('after:', JSON.stringify({ ...after, activeItems: [{ article: article._id.toString(), quantity: qty }] }, null, 2));
 
   if (WRITE) {
+    const beforeItems = (container.activeItems || []).map((i) => ({
+      article: i.article,
+      quantity: i.quantity,
+    }));
     container.activeFloor = ACTIVE_FLOOR;
     container.activeItems = after.activeItems;
     container.activeArticle = undefined;
     await container.save();
+    await recordContainerStageDiff({
+      container,
+      beforeItems,
+      afterItems: container.activeItems || [],
+      floor: container.activeFloor,
+      remarks: 'stage-container-for-dispatch script',
+    });
     const verify = await ContainersMaster.findById(container._id).lean();
     console.log('saved:', JSON.stringify({
       activeFloor: verify.activeFloor,

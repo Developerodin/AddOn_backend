@@ -193,3 +193,39 @@ export const deleteContainersMaster = {
     containerId: Joi.string().custom(objectId).required(),
   }),
 };
+
+const movementEventValues = [
+  'staged',
+  'unstaged',
+  'accept_snapshot',
+  'accepted',
+  'accept_skipped',
+  'cleared',
+  'reset',
+];
+
+/** Query append-only container qty history */
+export const getContainerMovements = {
+  query: Joi.object().keys({
+    containerId: Joi.string().custom(objectId),
+    barcode: Joi.string().trim(),
+    containerName: Joi.string().trim(),
+    articleId: Joi.string().custom(objectId),
+    articleNumber: Joi.string().trim(),
+    orderNumber: Joi.string().trim(),
+    event: Joi.string().valid(...movementEventValues),
+    from: Joi.date().iso(),
+    to: Joi.date().iso(),
+    sortBy: Joi.string(),
+    limit: Joi.number().integer().min(1).max(500),
+    page: Joi.number().integer().min(1),
+  }),
+};
+
+/** Recover one article on one order: ledger + live bags */
+export const recoverArticleContainerHistory = {
+  query: Joi.object().keys({
+    articleNumber: Joi.string().trim().required(),
+    orderNumber: Joi.string().trim().required(),
+  }),
+};

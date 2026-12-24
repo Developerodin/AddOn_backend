@@ -3,7 +3,15 @@ import pick from '../../utils/pick.js';
 import ApiError from '../../utils/ApiError.js';
 import catchAsync from '../../utils/catchAsync.js';
 import * as containersMasterService from '../../services/production/containersMaster.service.js';
+import * as containerMovementService from '../../services/production/containerMovement.service.js';
 import { summarizeUpcomingByFloor } from '../../services/production/containerFloorSummary.helper.js';
+
+/**
+ * Resolve the authenticated user id for ledger writes.
+ * @param {import('express').Request} req
+ * @returns {string|null}
+ */
+const requestUserId = (req) => req.user?.id || req.user?._id?.toString() || null;
 
 const createContainersMaster = catchAsync(async (req, res) => {
   const doc = await containersMasterService.createContainersMaster(req.body);
@@ -76,27 +84,70 @@ const getUpcomingFloorSummary = catchAsync(async (req, res) => {
 });
 
 const updateContainersMaster = catchAsync(async (req, res) => {
-  const doc = await containersMasterService.updateContainersMasterById(req.params.containerId, req.body);
+  const doc = await containersMasterService.updateContainersMasterById(
+    req.params.containerId,
+    req.body,
+    requestUserId(req)
+  );
   res.send(doc);
 });
 
 const updateContainerByBarcode = catchAsync(async (req, res) => {
-  const doc = await containersMasterService.updateContainersMasterByBarcode(req.params.barcode, req.body);
+  const doc = await containersMasterService.updateContainersMasterByBarcode(
+    req.params.barcode,
+    req.body,
+    requestUserId(req)
+  );
   res.send(doc);
 });
 
 const acceptContainerByBarcode = catchAsync(async (req, res) => {
-  const result = await containersMasterService.acceptContainerByBarcode(req.params.barcode, req.body || {});
+  const result = await containersMasterService.acceptContainerByBarcode(
+    req.params.barcode,
+    req.body || {},
+    requestUserId(req)
+  );
   res.send(result);
 });
 
 const clearActiveByBarcode = catchAsync(async (req, res) => {
-  const doc = await containersMasterService.clearActiveByBarcode(req.params.barcode);
+  const doc = await containersMasterService.clearActiveByBarcode(req.params.barcode, requestUserId(req));
   res.send(doc);
 });
 
 const resetAllActive = catchAsync(async (req, res) => {
-  const result = await containersMasterService.resetAllActive();
+  const result = await containersMasterService.resetAllActive(requestUserId(req));
+  res.send(result);
+});
+
+/**
+ * List append-only container movement rows.
+ */
+const getContainerMovements = catchAsync(async (req, res) => {
+  const filter = pick(req.query, [
+    'containerId',
+    'barcode',
+    'containerName',
+    'articleId',
+    'articleNumber',
+    'orderNumber',
+    'event',
+    'from',
+    'to',
+  ]);
+  const options = pick(req.query, ['sortBy', 'limit', 'page']);
+  const result = await containerMovementService.queryContainerMovements(filter, options);
+  res.send(result);
+});
+
+/**
+ * Recover container history for one article on one order.
+ */
+const recoverArticleContainerHistory = catchAsync(async (req, res) => {
+  const result = await containerMovementService.recoverArticleContainerHistory({
+    articleNumber: req.query.articleNumber,
+    orderNumber: req.query.orderNumber,
+  });
   res.send(result);
 });
 
@@ -121,5 +172,7 @@ export {
   acceptContainerByBarcode,
   clearActiveByBarcode,
   resetAllActive,
+  getContainerMovements,
+  recoverArticleContainerHistory,
   deleteContainersMaster,
 };

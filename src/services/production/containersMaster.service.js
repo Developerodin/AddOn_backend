@@ -12,6 +12,13 @@ import {
 } from '../../utils/containersMasterNaming.util.js';
 import * as articleService from './article.service.js';
 import * as vendorProductionFlowReceive from '../vendorManagement/vendorProductionFlowReceive.service.js';
+import { toAcceptQty } from '../../utils/containerAcceptCredit.util.js';
+import {
+  recordContainerAcceptResults,
+  recordContainerBagSnapshot,
+  recordContainerStageDiff,
+  recordResetSnapshots,
+} from './containerMovement.service.js';
 
 const BULK_CREATE_MAX = 500;
 const BULK_INSERT_BATCH = 100;
@@ -43,6 +50,13 @@ export const createContainersMaster = async (body) => {
     doc.barcode = doc._id.toString();
     await doc.save();
   }
+  await recordContainerStageDiff({
+    container: doc,
+    beforeItems: [],
+    afterItems: doc.activeItems || [],
+    floor: doc.activeFloor,
+    remarks: 'container created',
+  });
   return doc;
 };
 
@@ -406,9 +420,10 @@ function dedupeActiveItems(rows) {
   return Array.from(byKey.values());
 }
 
-export const updateContainersMasterByBarcode = async (barcode, body) => {
+export const updateContainersMasterByBarcode = async (barcode, body, user = null) => {
   const doc = await getContainerByBarcode(barcode);
   if (!doc) throw new ApiError(httpStatus.NOT_FOUND, 'Container not found for this barcode');
+  const beforeItems = (doc.activeItems || []).map((row) => cloneActiveItemRow(row));
   if (body.hasOwnProperty('activeFloor')) doc.activeFloor = body.activeFloor || '';
   if (body.hasOwnProperty('activeItems') && Array.isArray(body.activeItems)) {
     doc.activeItems = dedupeActiveItems(body.activeItems.map(normalizeActiveItemRow).filter(Boolean));
@@ -422,6 +437,14 @@ export const updateContainersMasterByBarcode = async (barcode, body) => {
     }
   }
   await doc.save();
+  await recordContainerStageDiff({
+    container: doc,
+    beforeItems,
+    afterItems: doc.activeItems || [],
+    floor: doc.activeFloor,
+    user,
+    remarks: 'stage by barcode',
+  });
   return getContainerByBarcode(barcode);
 };
 
@@ -431,7 +454,7 @@ export const updateContainersMasterByBarcode = async (barcode, body) => {
  * @param {{ vendorReceive?: { vendorProductionFlow?: string, quantity?: number, transferItems?: Array<{ transferred: number, styleCode?: string, brand?: string }> } }} [body] - Optional overrides for vendor flows (dispatch / final checking / branding): enter qty or style lines at accept time instead of only staged values.
  * @returns {Promise<{ container: ContainersMaster, articles: Article[], vendorProductionFlows?: import('mongoose').Document[] }>}
  */
-export const acceptContainerByBarcode = async (barcode, body = {}) => {
+export const acceptContainerByBarcode = async (barcode, body = {}, user = null) => {
   const doc = await getContainerByBarcode(barcode);
   if (!doc) throw new ApiError(httpStatus.NOT_FOUND, 'Container not found for this barcode');
   let rawItems = doc.activeItems || [];
@@ -449,6 +472,15 @@ export const acceptContainerByBarcode = async (barcode, body = {}) => {
     throw new ApiError(httpStatus.BAD_REQUEST, 'Container has no active items or floor to accept');
   }
 
+  // Snapshot bag qty before credit/clear so reuse cannot erase article+order+container history.
+  const acceptBatchId = await recordContainerBagSnapshot({
+    container: doc,
+    items,
+    event: 'accept_snapshot',
+    user,
+    remarks: `accept ${floor}`,
+  });
+
   /** Dispatch → WHMS: same pattern as FC → dispatch (transfer staged this floor; scan completes handoff + inward). */
   if (vendorProductionFlowReceive.isVendorWarehouseInwardActiveFloor(floor)) {
     const hasArticle = items.some((i) => i.article && Number(i.quantity || 0) > 0);
@@ -459,6 +491,16 @@ export const acceptContainerByBarcode = async (barcode, body = {}) => {
       );
     }
     const { flows } = await vendorProductionFlowReceive.applyVendorWarehouseInwardAcceptFromContainer(doc);
+    await recordContainerAcceptResults({
+      container: doc,
+      batchId: acceptBatchId,
+      user,
+      lines: items.map((item) => ({
+        vendorProductionFlowId: activeItemRefKey(item.vendorProductionFlow),
+        qtyOnBag: toAcceptQty(item.quantity),
+        qtyCredited: toAcceptQty(item.quantity),
+      })),
+    });
     doc.activeItems = [];
     doc.activeFloor = '';
     await doc.save();
@@ -500,33 +542,37 @@ export const acceptContainerByBarcode = async (barcode, body = {}) => {
   let vendorOverrideMatched = false;
 
   // Plan every factory line before any receive write.
-  // Credit only what the previous floor still has left. Extra bag qty is not received
-  // and does not block the rest of the container. Lines already on this floor are skipped.
+  // Credit the current bag, capped by previous-floor transferred minus dest received.
+  // Do not treat a reused container id as already booked. Extra bag qty is not received
+  // and does not block the rest of the container. Retry of an already-caught-up line is skipped.
   const applyQtyByArticle = new Map();
   const alreadyAcceptedArticleIds = new Set();
   /** @type {Array<{ articleNumber: string, onBag: number, credited: number, prevFloorKey: string|null }>} */
   const acceptAdjustments = [];
   for (const item of items) {
     const articleId = resolveActiveItemArticleId(item);
-    if (!articleId || !(Number(item.quantity) > 0)) continue;
-    const plan = await articleService.planContainerAcceptLine(articleId, floor, item.quantity, doc._id);
-    const onBag = plan.quantityToApply;
-    if (onBag <= 0) {
-      alreadyAcceptedArticleIds.add(articleId);
-      continue;
-    }
-    const credited = Math.min(onBag, Math.max(0, plan.maxReceivable));
-    if (credited + 0.001 < onBag) {
+    const bagQty = toAcceptQty(item.quantity);
+    if (!articleId || !(bagQty > 0)) continue;
+    const plan = await articleService.planContainerAcceptLine(articleId, floor, bagQty, doc._id);
+    const credited = Math.max(0, toAcceptQty(plan.quantityToApply));
+    if (credited + 0.001 < bagQty) {
       acceptAdjustments.push({
         articleNumber: plan.articleNumber,
-        onBag,
+        onBag: bagQty,
         credited,
         prevFloorKey: plan.prevFloorKey,
       });
     }
     if (credited <= 0.001) {
-      alreadyAcceptedArticleIds.add(articleId);
-      continue;
+      const destAlreadyCaughtUp = plan.maxReceivable <= 0.001 && toAcceptQty(plan.destReceived) > 0;
+      if (destAlreadyCaughtUp) {
+        alreadyAcceptedArticleIds.add(articleId);
+        continue;
+      }
+      throw new ApiError(
+        httpStatus.BAD_REQUEST,
+        `Cannot accept ${plan.articleNumber}: bag has ${bagQty} but ${floor} can receive ${plan.maxReceivable}. Container was not cleared.`
+      );
     }
     applyQtyByArticle.set(articleId, credited);
   }
@@ -626,6 +672,30 @@ export const acceptContainerByBarcode = async (barcode, body = {}) => {
     );
   }
 
+  await recordContainerAcceptResults({
+    container: doc,
+    batchId: acceptBatchId,
+    user,
+    lines: items.map((item) => {
+      const articleId = resolveActiveItemArticleId(item);
+      const bagQty = toAcceptQty(item.quantity);
+      if (articleId) {
+        const skipped = alreadyAcceptedArticleIds.has(articleId);
+        return {
+          articleId,
+          qtyOnBag: bagQty,
+          qtyCredited: skipped ? 0 : toAcceptQty(applyQtyByArticle.get(articleId) ?? 0),
+          skipped,
+        };
+      }
+      return {
+        vendorProductionFlowId: activeItemRefKey(item.vendorProductionFlow),
+        qtyOnBag: bagQty,
+        qtyCredited: bagQty,
+      };
+    }),
+  });
+
   doc.activeItems = [];
   doc.activeFloor = '';
   await doc.save();
@@ -642,12 +712,21 @@ export const acceptContainerByBarcode = async (barcode, body = {}) => {
  * @param {string} barcode
  * @returns {Promise<ContainersMaster>}
  */
-export const clearActiveByBarcode = async (barcode) => {
+export const clearActiveByBarcode = async (barcode, user = null) => {
   if (!barcode || !String(barcode).trim()) throw new ApiError(httpStatus.NOT_FOUND, 'Container not found for this barcode');
   const trimmed = String(barcode).trim();
   const query = /^[0-9a-fA-F]{24}$/.test(trimmed)
     ? { $or: [{ barcode: trimmed }, { _id: trimmed }] }
     : { barcode: trimmed };
+  const existing = await ContainersMaster.findOne(query);
+  if (!existing) throw new ApiError(httpStatus.NOT_FOUND, 'Container not found for this barcode');
+  await recordContainerBagSnapshot({
+    container: existing,
+    items: existing.activeItems || [],
+    event: 'cleared',
+    user,
+    remarks: 'clear-active',
+  });
   const doc = await ContainersMaster.findOneAndUpdate(
     query,
     { $set: { activeItems: [], activeFloor: '' }, $unset: { activeArticle: '', quantity: '' } },
@@ -661,7 +740,8 @@ export const clearActiveByBarcode = async (barcode) => {
  * Reset activeItems, activeFloor, and legacy activeArticle for all containers.
  * @returns {Promise<{ modifiedCount: number }>}
  */
-export const resetAllActive = async () => {
+export const resetAllActive = async (user = null) => {
+  await recordResetSnapshots(user);
   const result = await ContainersMaster.updateMany(
     {},
     { $set: { activeItems: [], activeFloor: '' }, $unset: { activeArticle: '', quantity: '' } }
@@ -675,11 +755,20 @@ export const resetAllActive = async () => {
  * @param {Object} updateBody
  * @returns {Promise<ContainersMaster>}
  */
-export const updateContainersMasterById = async (id, updateBody) => {
+export const updateContainersMasterById = async (id, updateBody, user = null) => {
   const doc = await ContainersMaster.findById(id);
   if (!doc) throw new ApiError(httpStatus.NOT_FOUND, 'Container not found');
+  const beforeItems = (doc.activeItems || []).map((row) => cloneActiveItemRow(row));
   Object.assign(doc, updateBody);
   await doc.save();
+  await recordContainerStageDiff({
+    container: doc,
+    beforeItems,
+    afterItems: doc.activeItems || [],
+    floor: doc.activeFloor,
+    user,
+    remarks: 'stage by id',
+  });
   return doc;
 };
 

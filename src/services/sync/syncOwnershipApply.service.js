@@ -57,8 +57,8 @@ const insertOutcome = async (Model, doc) => {
 };
 
 /**
- * Container accept on the receiver: same service, same container id, so a redelivery credits nothing twice
- * (updateArticleFloorReceivedData skips quantity already booked for that container).
+ * Container accept on the receiver: same service, same container id + timestamp, so a redelivery credits nothing twice
+ * (updateArticleFloorReceivedData skips an already-applied receive event).
  * @param {Record<string, any>} p payload
  * @returns {Promise<{ applyOutcome: string, domainInvoked: boolean, received: number|null }>}
  */

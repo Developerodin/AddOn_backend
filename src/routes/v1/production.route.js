@@ -181,6 +181,10 @@ router
   .post(validate(productionValidation.transferArticle), productionController.transferArticle);
 
 router
+  .route('/floors/:floor/orders/:orderId/transfer-and-stage')
+  .post(validate(productionValidation.transferAndStage), productionController.transferAndStage);
+
+router
   .route('/floors/:floor/transfer')
   .post(validate(productionValidation.transferArticle), productionController.transferArticle);
 
